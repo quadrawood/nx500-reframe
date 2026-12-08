@@ -1,0 +1,10 @@
+{
+  "version": "1.50",
+  "image_sha256": "b36ac5d4f9d32cfe9526c38969652df5f759d21c263c7b4687a67bad39962077",
+  "p7_sha256": "0f71424b46240834ed25fbbdb0788e13f57c03f58bb3c095daf3d049980f3de4",
+  "app_sha256": "bee80a5f733d3e588348ef5374330593f8bf9c119ad07f8573517b9eb1b1e908",
+  "verified_partition_crcs": 10,
+  "unchanged_snapshot": true,
+  "on_camera": "user_pass_restart",
+  "on_camera_scope": "用户确认 LUT 重启后不再失效。未收到本次 bootmode、开机日志或逐档 JPEG 验收明细。"
+}

@@ -1,0 +1,26 @@
+#!/bin/sh
+# A single native-menu session owns the browser service and its radio lease.
+set -eu
+umask 077
+ROOT=/usr/lib/nx500-gallery
+export NX_LUT_ROOT=$ROOT
+export DISPLAY=${DISPLAY:-:0}
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+TMP=/tmp/nx500-gallery
+[ -d "$TMP" ] || mkdir -m 700 "$TMP"
+[ ! -L "$TMP" ] || exit 1
+exec 9>"$TMP/album.lock"
+flock -n 9 || exit 0
+case "$(cat /sys/power/bootmode)" in 2|3) ;; *) exit 1 ;; esac
+[ "$(cat /sys/class/extcon/USB/state)" = 0 ] || exit 1
+awk 'NR==1 {ok=($1=="Filename")} $1=="/dev/mmcblk0p9" {busy=1} END {exit !(ok && !busy)}' /proc/swaps || exit 1
+[ ! -e /opt/etc/.hib_capturing ] || exit 1
+
+cleanup() {
+    # Exit on X loss, normal close, or signal. Only the owned interfaces stop.
+    [ ! -f "$TMP/wifi-hotspot.owner" ] || "$ROOT/bin/nxl-wifi-server" --stop >/dev/null 2>&1 || :
+    [ ! -f "$TMP/wifi-radio/state" ] || "$ROOT/bin/nxl-wifi-radio" --stop >/dev/null 2>&1 || :
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+"$ROOT/bin/nxl-menu" --wifi 9>&-

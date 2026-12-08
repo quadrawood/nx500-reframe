@@ -1,0 +1,3 @@
+The additional bitmap glyphs use the SIL OFL Noto Sans SC variable font,
+weight 500, distributed as NotoSansSC-VF.ttf. Source SHA-256
+763146584cf0710223441356b4395e279021b0806c196614377a7a0174ae074a

@@ -1,0 +1,83 @@
+{
+  "metol": "0ee29d7d237a5fcabeacf77a97d8907fc1e2a3bd",
+  "street_sha256": "dd9a970f0b406917bc110905e0e48b476a723145717f821b639ecdbb4519a254",
+  "presets": [
+    {
+      "style": 2,
+      "catalog": "L001",
+      "name": "理光正片",
+      "file": "gr2.bin",
+      "sha256": "e4e70328afb3e60a7ab8adee57dd4c8dd8345051be8b0209b76e2cb3d7a86944"
+    },
+    {
+      "style": 3,
+      "catalog": "L002",
+      "name": "理光负片",
+      "file": "grneg.bin",
+      "sha256": "c39ab1813d87fb4c890e79b5ef65d60bd1d9a132d953699597ac48a1366864f5"
+    },
+    {
+      "style": 4,
+      "catalog": "L006",
+      "name": "理光蓝",
+      "file": "brand_ricoh_blue.bin",
+      "sha256": "566fdd108ef62310e4fc91ff891590d91eb071d970f2e52a7f5f703ed6f91608"
+    },
+    {
+      "style": 5,
+      "catalog": "L008",
+      "name": "青橙",
+      "file": "brand_teal_orange.bin",
+      "sha256": "3b2b938608785e19c9cf5eb8bb3deb27c4ea4ae20d6d4bb912985b2a8ee4adad"
+    },
+    {
+      "style": 6,
+      "catalog": "L007",
+      "name": "青绿",
+      "file": "brand_teal_green.bin",
+      "sha256": "3124eac2eb6aa51990244865b4727c6bfeeaf81b49820749e474a952bf797b62"
+    },
+    {
+      "style": 7,
+      "catalog": "L041",
+      "name": "Fuji CC",
+      "file": "fuji_classicchrome.bin",
+      "sha256": "e4fa10955d06390c03270eee0c709a2cbb7dfd5350eb16d795ed788e03802735"
+    },
+    {
+      "style": 8,
+      "catalog": "L045",
+      "name": "Fuji Provia",
+      "file": "fuji_gfx_provia.bin",
+      "sha256": "12fb714905624eb21eb5c423d6f2c9253189ae85acea2826f350ab45b5283878"
+    },
+    {
+      "style": 9,
+      "catalog": "L040",
+      "name": "Fuji Astia",
+      "file": "fuji_astia_new.bin",
+      "sha256": "29f3f3a24e98c72d11c91dea18937d474a94fd008c795e8bb672660434f0b790"
+    },
+    {
+      "style": 10,
+      "catalog": "L066",
+      "name": "Portra160",
+      "file": "kodak_portra160.bin",
+      "sha256": "7f21149bbf4b1ff9036dcf8e928221aa267820c3d82898d8a42bca877f689483"
+    },
+    {
+      "style": 11,
+      "catalog": "L067",
+      "name": "Portra400",
+      "file": "kodak_portra400.bin",
+      "sha256": "d21868ce34751da892c9fdf58597615c034739fba7d00fe3a00f2a19dd7007bf"
+    },
+    {
+      "style": 12,
+      "catalog": "L085",
+      "name": "FL2",
+      "file": "sony_fl2.bin",
+      "sha256": "93d3277993e03b564bc2c81bdfba78f845b46191d63022bdb56133afb53bdbcf"
+    }
+  ]
+}

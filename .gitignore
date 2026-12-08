@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.zig-cache/
+zig-cache/
+zig-local/
+zig-global/
+/build/
+/inputs/
+/src/outputs/
+*.so
+*.o
+*.elf
+*.arm
+*.img
+*.zip
+nx500.bin

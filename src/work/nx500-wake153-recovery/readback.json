@@ -1,0 +1,9 @@
+{
+  "version": "1.53",
+  "base_version": "1.50",
+  "image_sha256": "fba5e8bde46a79ffaa5034036c8bac828dbd6f2c6c205a605e2a981ea4fe456c",
+  "p7_sha256": "0f71424b46240834ed25fbbdb0788e13f57c03f58bb3c095daf3d049980f3de4",
+  "app_sha256": "bee80a5f733d3e588348ef5374330593f8bf9c119ad07f8573517b9eb1b1e908",
+  "all_payloads_match_verified_base": true,
+  "on_camera": "pending"
+}
