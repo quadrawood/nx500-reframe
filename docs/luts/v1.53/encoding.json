@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "tables": {
+    "gr2.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "e4e70328afb3e60a7ab8adee57dd4c8dd8345051be8b0209b76e2cb3d7a86944"
+    },
+    "grneg.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "c39ab1813d87fb4c890e79b5ef65d60bd1d9a132d953699597ac48a1366864f5"
+    },
+    "brand_ricoh_blue.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "566fdd108ef62310e4fc91ff891590d91eb071d970f2e52a7f5f703ed6f91608"
+    },
+    "brand_teal_orange.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "3b2b938608785e19c9cf5eb8bb3deb27c4ea4ae20d6d4bb912985b2a8ee4adad"
+    },
+    "brand_teal_green.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "3124eac2eb6aa51990244865b4727c6bfeeaf81b49820749e474a952bf797b62"
+    },
+    "fuji_classicchrome.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "e4fa10955d06390c03270eee0c709a2cbb7dfd5350eb16d795ed788e03802735"
+    },
+    "fuji_gfx_provia.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "12fb714905624eb21eb5c423d6f2c9253189ae85acea2826f350ab45b5283878"
+    },
+    "fuji_astia_new.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "29f3f3a24e98c72d11c91dea18937d474a94fd008c795e8bb672660434f0b790"
+    },
+    "kodak_portra160.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "7f21149bbf4b1ff9036dcf8e928221aa267820c3d82898d8a42bca877f689483"
+    },
+    "kodak_portra400.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "d21868ce34751da892c9fdf58597615c034739fba7d00fe3a00f2a19dd7007bf"
+    },
+    "sony_fl2.bin": {
+      "space": "CrCbY-BT601-full-v1",
+      "sha256": "93d3277993e03b564bc2c81bdfba78f845b46191d63022bdb56133afb53bdbcf"
+    }
+  }
+}
