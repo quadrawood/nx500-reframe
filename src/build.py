@@ -1,4 +1,4 @@
-"""Build the Reframe ARM components or reproduce the V1.53 rollback image."""
+"""Build NX500 Reframe firmware and ARM components."""
 import argparse
 import hashlib
 import importlib.util
@@ -9,49 +9,32 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from zipfile import ZipFile
+from types import SimpleNamespace
 
-WORK = Path(__file__).resolve().parent / "work"
-sys.path[:0] = [str(WORK), str(WORK / "nx500-pw-lut")]
-from slp_tool import crc_jamcrc, parse
+ROOT = Path(__file__).resolve().parent
+SOURCES = ROOT / "components"
+sys.path[:0] = [str(ROOT / "firmware"), str(SOURCES / "picture-wizard")]
+from image import (APP, P7_SHA, RELEASE_SHA, STOCK_LIBRARIES, STOCK_SHA, attributes,
+                   digest, dump_member, firmware_file, install_files, make_candidate,
+                   read_image, release_image, unpack_rootfs)
 
-SHA_150 = "b36ac5d4f9d32cfe9526c38969652df5f759d21c263c7b4687a67bad39962077"
-SHA_153 = "fba5e8bde46a79ffaa5034036c8bac828dbd6f2c6c205a605e2a981ea4fe456c"
-SHA_P7 = "0f71424b46240834ed25fbbdb0788e13f57c03f58bb3c095daf3d049980f3de4"
-
-
-def verify_image(path, expected_sha, expected_version):
-    with path.open("rb") as source:
-        digest = hashlib.sha256()
-        for data in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(data)
-    if digest.hexdigest() != expected_sha:
-        raise ValueError(f"Unexpected firmware SHA-256: {path}")
-    meta, parts = parse(path, verbose=False)
-    if meta["version"] != expected_version or meta["project"] != "NX500" or len(parts) != 10:
-        raise ValueError(f"Unexpected NX500 SLP header: {path}")
-    if any(crc_jamcrc(part["data"]) != part["crc32"] for part in parts):
-        raise ValueError(f"Unexpected partition CRC: {path}")
+NATIVE = "/usr/lib/libnx500_native_features.so"
+GALLERY = "/usr/lib/nx500-gallery"
 
 
-def rollback(baseline, output):
-    if output.exists():
-        raise FileExistsError(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="nx500-rollback-", dir=output.parent) as directory:
-        image = Path(directory) / "nx500.bin"
-        if baseline.suffix.lower() == ".zip":
-            with ZipFile(baseline) as archive, archive.open("nx500.bin") as source, image.open("wb") as target:
-                shutil.copyfileobj(source, target)
-        else:
-            shutil.copyfile(baseline, image)
-        verify_image(image, SHA_150, "1.50")
-        with image.open("r+b") as target:
-            target.seek(4)
-            target.write(b"1.53")
-        verify_image(image, SHA_153, "1.53")
-        image.rename(output)
-    print(f"{SHA_153}  {output}")
+def tool(value):
+    found = shutil.which(str(value))
+    if found is None:
+        raise FileNotFoundError(f"Tool not found: {value}")
+    return Path(found).resolve()
+
+
+def staged_output(output):
+    path = output.resolve()
+    if path.exists():
+        raise FileExistsError(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def module(name, path):
@@ -64,14 +47,14 @@ def module(name, path):
 def build_lut(args):
     from build_cap147 import build_library, build_p7
 
-    meta, parts = parse(args.factory, verbose=False)
-    if (meta["project"], meta["version"], len(parts)) != ("NX500", "1.12", 10):
-        raise ValueError("Supply the official NX500 1.12 nx500.bin.")
-    _, p7 = build_p7(args.out, parts[5]["data"], args.zig)
-    if hashlib.sha256(p7).hexdigest() != SHA_P7:
+    with tempfile.TemporaryDirectory(prefix="nx500-stock-", dir=args.out) as directory:
+        source = firmware_file(args.factory, Path(directory))
+        _, parts = read_image(source, "1.12", STOCK_SHA)
+        _, p7 = build_p7(args.out, parts[5]["data"], args.zig)
+    if hashlib.sha256(p7).hexdigest() != P7_SHA:
         print("P7 differs from the published image. Output is for offline development.")
     library = build_library(args.out, args.zig)
-    source = WORK / "nx500-pw-lut/probe_cap147_boot.c"
+    source = SOURCES / "picture-wizard/probe_cap147_boot.c"
     subprocess.run([args.zig, "cc", "-target", "arm-linux.3.5-musleabi", "-mcpu=cortex_a9",
                     "-marm", "-O2", "-static", "-Wall", "-Wextra", "-Werror", "-DNX500_CAP_ROM=1",
                     "-I", args.out, "-I", source.parent, source, "-o", args.out / "nx500_cap147.arm"],
@@ -80,7 +63,7 @@ def build_lut(args):
 
 
 def build_portrait(args):
-    source = WORK / "nx500-portrait136/portrait6"
+    source = SOURCES / "portrait6"
     stock = args.out / "stock-libs"
     stock.mkdir(exist_ok=True)
     for name, version in (("libc", "6"), ("libdl", "2"), ("librt", "1"), ("libm", "6")):
@@ -94,73 +77,121 @@ def build_portrait(args):
 
 
 def build_gallery(args):
-    sys.path.insert(0, str(WORK / "nx500-gallery-127"))
-    source_panel = WORK / "nx500-gallery-127-zh/panel-source"
-    build = module("localize", WORK / "nx500-gallery-127/zh-Hans/localize.py")
-    build.HERE = args.out
-    build.ZIG = args.zig
-    build.UPSTREAM = WORK / "nx500-portrait136"
-    build.stock_library = lambda path: args.stock_libs / Path(path).name
-    panel = args.out / "nxl-menu"
-    with tempfile.TemporaryDirectory(prefix="reframe-panel-", dir=args.out) as directory:
-        tree = Path(directory) / "panel"
-        shutil.copytree(source_panel, tree)
-        front = tree / "base/nx-lut-lite"
-        menu = front / "src/menu_wifi.inc"
-        text = menu.read_text(encoding="utf-8")
-        if text.count("5 GHz 相簿（仅 CN）") != 1:
-            raise ValueError("Unexpected Chinese panel source.")
-        menu.write_bytes(text.replace("5 GHz 相簿（仅 CN）", "5 GHz 相簿").encode("utf-8"))
-        build.compile_panel(panel, front)
-    build.inspect_panel(panel)
+    module("gallery", SOURCES / "wireless-gallery/build.py").build(args.zig, args.out, args.stock_libs)
 
-    from build_wireless import fingerprint
 
-    cc = [args.zig, "cc", "-target", "arm-linux.3.5-musleabi", "-mcpu=cortex_a9", "-O2", "-static", "-s"]
-    with tempfile.TemporaryDirectory(prefix="reframe-wifi-", dir=args.out) as directory:
-        wifi = Path(directory) / "wifi"
-        shutil.copytree(WORK / "nx500-lut138/wifi-src", wifi)
-        server = args.out / "nxl-wifi-server"
-        subprocess.run([*cc, wifi / "wifi-server.c", "-o", server], check=True)
-        contract = wifi / "wifi_radio/trial-contract.h"
-        contents = contract.read_text(encoding="utf-8")
-        payload = server.read_bytes()
-        contents, matched = re.subn(r"\b128844u,0x[0-9a-f]+u",
-                                   f"{len(payload)}u,0x{fingerprint(payload):08x}u", contents)
-        if matched != 1:
-            raise ValueError("Unexpected Wi-Fi server identity contract.")
-        contract.write_text(contents, encoding="utf-8")
-        subprocess.run([*cc, wifi / "wifi-radio.c", "-o", args.out / "nxl-wifi-radio"], check=True)
-    subprocess.run([*cc, "-Wall", "-Wextra", "-Werror", WORK / "nx500-gallery-127/region-cn.c",
-                    "-o", args.out / "nxl-region-cn"], check=True)
+COMPONENTS = {"lut": build_lut, "portrait": build_portrait, "gallery": build_gallery}
+
+
+def build_firmware(args):
+    output = staged_output(args.out)
+    with tempfile.TemporaryDirectory(prefix="nx500-release-", dir=output.parent) as directory:
+        scratch = Path(directory)
+        stock = firmware_file(args.factory.resolve(strict=True), scratch)
+        image = scratch / "nx500.bin"
+        release_image(stock, image, tool(args.zstd))
+        image.rename(output)
+    print(f"{RELEASE_SHA}  {output}")
+
+
+def build_candidate(args):
+    if not re.fullmatch(r"1\.\d{2}", args.version) or args.version <= "1.53":
+        raise ValueError("Choose a candidate version greater than 1.53 in 1.xx format.")
+    output = staged_output(args.out)
+    zig, zstd, debugfs, e2fsck = map(tool, (args.zig, args.zstd, args.debugfs, args.e2fsck))
+    with tempfile.TemporaryDirectory(prefix="nx500-candidate-", dir=output.parent) as directory:
+        scratch = Path(directory)
+        factory = firmware_file(args.factory.resolve(strict=True), scratch)
+        base = release_image(factory, scratch / "reference.bin", zstd)
+        root = scratch / "rootfs.img"
+        unpack_rootfs(base[1][6]["data"], root)
+        dump_member(debugfs, root, APP, scratch / "original-app")
+        selected = args.component or list(COMPONENTS)
+        stock_libs = scratch / "stock-libs"
+        if any(item in selected for item in ("portrait", "gallery")):
+            for member in STOCK_LIBRARIES:
+                dump_member(debugfs, root, member, stock_libs / Path(member).name)
+        replacements = {}
+        p7 = None
+        os.environ.setdefault("ZIG_GLOBAL_CACHE_DIR", str(output.parent / "zig-global"))
+        for name in dict.fromkeys(selected):
+            out = scratch / name
+            out.mkdir()
+            COMPONENTS[name](SimpleNamespace(factory=factory, zig=zig, stock_libs=stock_libs, out=out))
+            if name == "lut":
+                p7 = (out / "p7.147.bin").read_bytes()
+                replacements.update({NATIVE: out / Path(NATIVE).name, "/usr/lib/nx-menu.so": out / Path(NATIVE).name})
+            elif name == "portrait":
+                replacements[GALLERY + "/portrait/nxl-portrait6.so"] = out / "nxl-portrait6.so"
+            else:
+                for entry in ("nxl-menu", "nxl-wifi-server", "nxl-wifi-radio", "nxl-region-cn"):
+                    replacements[f"{GALLERY}/bin/{entry}"] = out / entry
+                for entry in ("index.html", "app.js", "extra.js"):
+                    replacements[f"{GALLERY}/wireless/web/{entry}"] = SOURCES / "wireless-gallery/web" / entry
+                for entry in ("open-gallery", "wifi.sh"):
+                    replacements[f"{GALLERY}/{entry}"] = SOURCES / "wireless-gallery" / entry
+        if args.lut_icons:
+            icons = args.lut_icons.resolve(strict=True)
+            labels = (SOURCES / "picture-wizard/pw_labels143.h").read_text("utf-8")
+            known = set(re.findall(r'"([^"\n]+\.png)"', labels))
+            for icon in sorted(icons.rglob("*.png")):
+                display, _, name = icon.relative_to(icons).as_posix().partition("/")
+                if display not in ("lcd", "hdmi") or name not in known:
+                    raise ValueError(f"Unrecognized native picture-wizard icon: {icon}")
+                replacements[f"/usr/apps/com.samsung.di-camera-app/res/edje/images/{display}/{name}"] = icon
+        expected = install_files(debugfs, e2fsck, root, replacements)
+        candidate = scratch / "nx500.bin"
+        unpack_rootfs(make_candidate(base, args.version, root, p7, candidate), root)
+        for index, (member, source) in enumerate(replacements.items()):
+            restored = scratch / f"readback-{index:02d}"
+            dump_member(debugfs, root, member, restored)
+            if digest(source) != digest(restored) or attributes(debugfs, root, member) != expected[member]:
+                raise ValueError(f"Candidate rootfs readback mismatch: {member}")
+        dump_member(debugfs, root, APP, scratch / "readback-app")
+        if digest(scratch / "readback-app") != digest(scratch / "original-app"):
+            raise ValueError("The original camera application changed unexpectedly in rootfs.")
+        candidate.rename(output)
+    print(f"{digest(output)}  {output}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="target", required=True)
-    release = subparsers.add_parser("rollback", help="reproduce nx500.bin from verified V1.50")
-    release.add_argument("baseline", type=Path)
-    release.add_argument("output", type=Path)
+    release = subparsers.add_parser("firmware", help="reproduce the official Reframe release from Samsung NX500 1.12")
+    candidate = subparsers.add_parser("candidate", help="compile selected components and assemble a development image")
+    for target in (release, candidate):
+        target.add_argument("--factory", type=Path, required=True)
+        target.add_argument("--out", type=Path, required=True)
+        target.add_argument("--zstd", default="zstd")
+    candidate.add_argument("--version", required=True)
+    candidate.add_argument("--zig", required=True)
+    candidate.add_argument("--debugfs", default="debugfs")
+    candidate.add_argument("--e2fsck", default="e2fsck")
+    candidate.add_argument("--component", choices=COMPONENTS, action="append")
+    candidate.add_argument("--lut-icons", type=Path, help="Folder containing replacement LCD/HDMI LUT previews")
     verify = subparsers.add_parser("verify", help="check the published V1.53 nx500.bin")
     verify.add_argument("image", type=Path)
-    for target in ("lut", "portrait", "gallery"):
+    for target in COMPONENTS:
         part = subparsers.add_parser(target)
         part.add_argument("--zig", type=Path, required=True)
         part.add_argument("--out", type=Path, required=True)
         part.add_argument("--factory" if target == "lut" else "--stock-libs", type=Path, required=True)
     args = parser.parse_args()
-    if args.target == "rollback":
-        rollback(args.baseline, args.output)
+    if args.target == "firmware":
+        build_firmware(args)
+        return
+    if args.target == "candidate":
+        build_candidate(args)
         return
     if args.target == "verify":
-        verify_image(args.image, SHA_153, "1.53")
-        print(f"{SHA_153}  {args.image}")
+        read_image(args.image, "1.53", RELEASE_SHA)
+        print(f"{RELEASE_SHA}  {args.image}")
         return
     args.zig = args.zig.resolve(strict=True)
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("ZIG_GLOBAL_CACHE_DIR", str(args.out / "zig-global"))
-    {"lut": build_lut, "portrait": build_portrait, "gallery": build_gallery}[args.target](args)
+    COMPONENTS[args.target](args)
 
 
 if __name__ == "__main__":

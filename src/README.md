@@ -1,30 +1,55 @@
-# V1.53 构建
+# 编译 NX500 Reframe
 
-在仓库根目录运行以下命令。镜像回退和校验使用 Python 3.9 或更新版本的标准库。ARM 组件构建使用 Zig 0.17.1，Zig 可执行文件旁保留其 `lib/`，另安装 `pyelftools==0.32`。
+需要 Python 3.9 或更新版本，并自行下载未修改的三星 NX500 原厂 1.12。可以直接输入下载的 ZIP，也可以输入解压后的 `NX500.bin`。[三星 NX500 原厂 1.12 下载目录](https://nxfiles.nx.tc/files/NX500/Firmware/)
+
+## 复现 V1.53 正式版
+
+安装支持 `--patch-from` 的 Zstandard 命令行工具，并将 `zstd` 加入 PATH。构建从原厂镜像应用仓库内的 [Zstandard 差量](firmware/nx500-reframe-v153.zst)，再核对整包摘要和十段分区。生成的 `nx500.bin` 与 Release 内的文件逐字节一致。[Zstandard 命令行工具](https://github.com/facebook/zstd/releases)
+
+```powershell
+python src/build.py firmware --factory inputs/NX500_FW_v1.12.zip --out build/v1.53/nx500.bin
+python src/build.py verify build/v1.53/nx500.bin
+```
+
+三星原厂相机程序、系统库及硬件资源由原厂镜像提供。三星公开的 NX500 源码可以在 [Samsung NX Files](https://nxfiles.nx.tc/files/NX500/Source/) 查阅。Reframe 维护的修改代码和构建工具位于本目录。
+
+## 编译并封装开发镜像
+
+准备 Zig 0.17.1、Zstandard，以及 e2fsprogs 中的 `debugfs` 和 `e2fsck`。在仓库根目录安装 Python 依赖。工具未加入 PATH 时，可用 `--zig`、`--zstd`、`--debugfs`、`--e2fsck` 指定可执行文件。
+
+```powershell
+python -m pip install -r src/requirements.txt
+python src/build.py candidate --factory inputs/NX500_FW_v1.12.zip --zig zig --version 1.54 --out build/candidate/nx500.bin
+```
+
+`candidate` 自动提取 ARM 链接所需的库，编译原生菜单与 P7 LUT、Portrait6、无线相簿及地区工具，再写入 rootfs 和 P7。它保留目标文件的权限和 SMACK 标签，用 `e2fsck` 检查文件系统，最后回读组件和分区 CRC。相机原厂应用与快启保存页沿用正式镜像。示例中的 1.54 是本地候选版本号，供原厂更新流程比较使用。候选镜像的离线校验结果与实机验证分别记录。
+
+只改一个模块时，追加 `--component lut`、`--component portrait` 或 `--component gallery`。选项可重复。使用 `--lut-icons DIR` 可带入已生成的 LUT 预览图，目录下的 `lcd/` 和 `hdmi/` 路径按 [原生图标映射](components/picture-wizard/pw_labels143.h) 放置。
 
 ## 组件
 
-- `--factory` 指向三星原厂 NX500 1.12 的 `nx500.bin`，构建脚本读出 SLP 第 5 段并校验 P7 摘要。
-- `--stock-libs` 指向自行从原厂 1.12 rootfs 取得的库目录。Portrait6 需要 `ld-2.13.so`、`libc-2.13.so`、`libdl-2.13.so`、`librt-2.13.so` 和 `libm-2.13.so`。相簿面板需要 `libc-2.13.so`、`libX11.so.6.3.0` 与 `libXtst.so.6.1.0`。这些库授权归各自项目，构建时使用 NX500 原件以保持 ABI。
+| 目录 | 对应实现 |
+| --- | --- |
+| [native-menu](components/native-menu/) | 原生菜单、无镜头释放、静音快门、视频规格和快启挂接 |
+| [picture-wizard](components/picture-wizard/) | 十一档 LUT、原生选表、Fn 标签与 A9/P7 一致性检查 |
+| [portrait6](components/portrait6/) | YuNet 模型、机身对焦桥接、人眼位置与 [竖拍转向](components/portrait6/portrait/native/face-turn.h) |
+| [wireless-gallery](components/wireless-gallery/) | 机身面板、热点流程、网页相簿与频段确认 |
+| [firmware](firmware/) | SLP 解析、发行差量、rootfs 装配与校验 |
+| [tools](tools/) | 快启保存页核对、菜单挂接编译、LUT 转换、换表和预览 |
+
+单独编译时可用 `python src/build.py lut --help`、`portrait --help` 或 `gallery --help` 查看参数。
+
+## 常用开发工具
 
 ```powershell
-python -m pip install pyelftools==0.32
-python src/build.py lut --zig C:/zig/zig.exe --factory inputs/nx500-1.12.bin --out build/lut
-python src/build.py portrait --zig C:/zig/zig.exe --stock-libs inputs/stock-libs --out build/portrait
-python src/build.py gallery --zig C:/zig/zig.exe --stock-libs inputs/stock-libs --out build/gallery
+# 列出镜像分区，或通过 --extract 导出供离线检查
+python src/firmware/slp_tool.py build/v1.53/nx500.bin --list
+# 比对原生应用与 SLP[9] 保存页，输出匹配页数及位置
+python src/tools/snapshot.py inputs/part09.bin inputs/di-camera-app
+# 编译并检查挂接区边界，供调试与离线分析
+python src/tools/menu_hooks.py --zig zig --out build/menu-hooks
+# 替换自定义 3 的原生 LUT，保留原档位名称
+python src/tools/lut/replace_lut.py inputs/new-look.cube --slot 10 --origin "作者与许可"
 ```
 
-LUT 目标生成 P7、原生菜单库和 ARM 只读诊断程序。Portrait6 目标构建 `nxl-portrait6.so`。相簿目标构建简体面板、server、radio 以及地区检查工具。网页、脚本和 SD 卡入口素材也随源码提供。相簿依赖原厂 Wi-Fi 驱动与上游 CN 低频段驱动资源，原刷机包保留这部分实际运行输入。
-
-对照发布镜像，P7、Portrait6、相簿 server、radio 和地区工具重编字节一致。原生菜单库的程序头和已分配区段一致，调试元数据有差异。简体相簿面板编译和装载 ABI 检查通过，其编译路径字符串与发布件不同，成品哈希因此不同。
-
-## 复现发布镜像
-
-```powershell
-python src/build.py rollback inputs/nx500-1.50-cn.zip build/nx500.bin
-python src/build.py verify build/nx500.bin
-```
-
-输入可为 1.50 CN 发布 ZIP 或已解包的镜像，`nx500.bin` 的 SHA-256 必须为 `b36ac5d4f9d32cfe9526c38969652df5f759d21c263c7b4687a67bad39962077`。生成的 V1.53 镜像 SHA-256 为 `fba5e8bde46a79ffaa5034036c8bac828dbd6f2c6c205a605e2a981ea4fe456c`。已归档的 Release ZIP 附带刷机、首刷诊断和恢复资料。
-
-`work/` 保留开发时的源码目录名以便交叉引用。旧应用和快照的改造脚本对应其历史中间镜像，现行构建入口在 `build.py`。从官方 1.12 原件重编组件与复现整个 V1.53 是两个入口，整个镜像的复现需要已冻结的 1.50 基线。
+LUT 预览工具另需 NumPy 和 Pillow。先用原始预览 PNG 作为模板生成同尺寸文件，再交给候选封包工具。[LUT 更换指南](../README.md#2-新增与替换-lut) · [预览脚本](tools/lut/render_icons.py)

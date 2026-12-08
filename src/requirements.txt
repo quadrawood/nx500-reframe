@@ -1,0 +1,2 @@
+pyelftools==0.32
+lzokay==1.1.8

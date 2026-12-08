@@ -6,3 +6,4 @@
 *.tg -text
 *.adj -text
 *.tag -text
+src/components/wireless-gallery/open-gallery text eol=lf
