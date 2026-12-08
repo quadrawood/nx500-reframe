@@ -9,11 +9,11 @@ NX500 Reframe 是基于三星 NX500 原厂 1.12 的固件修改项目。固件�
 
 ## 下载与使用
 
-1. 从 [V1.53 GitHub Release](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.53) 下载 `NX500-Reframe-V1.53-CN.zip`，并用 Release 的 `SHA256SUMS.txt` 校验 ZIP。
-2. 解压后核对包内 `SHA256SUMS.txt`，只将 `nx500.bin` 放到 SD 卡根目录。使用电量充足的 NX500，进入机身固件更新流程并等待完成。
+1. 从 [V1.53 GitHub Release](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.53) 下载 `NX500-Reframe-V1.53-CN.zip`。
+2. 解压后，只将 `nx500.bin` 放到 SD 卡根目录。使用电量充足的 NX500，进入机身固件更新流程并等待完成。
 3. 更新完成后从卡上移走 `nx500.bin`，再正常重启检查取景、菜单、LUT 和拍摄。包内「首刷诊断」是可选的单独诊断卡材料。
 
-该包面向三星 NX500。CN 版包含地区配置修改，5 GHz 相簿按 CN 配置运行。机身的版本页可能仍显示原厂 1.12，发布镜像以 SHA-256 标识。
+该包面向三星 NX500。CN 版包含地区配置修改，5 GHz 相簿按 CN 配置运行。机身的版本页可能仍显示原厂 1.12。
 
 ## 功能和源码
 
