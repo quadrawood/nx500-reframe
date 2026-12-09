@@ -11,7 +11,8 @@ int nx500_pw_backend_set(int);
 #if NX500_CAP_PROBE
 void *nx500_cap_probe_run(void *);
 #endif
-enum { gallery_key=0x9c0, portrait_key=0x9c1, base_size=0x9cc, callback_offset=0x614 };
+enum { gallery_key=0x9c0, portrait_key=0x9c1, silent_key=0x9d8, config_key=0x9c3, base_size=0x9cc, callback_offset=0x614 };
+static const char config_title[]="配置管理";
 static const char gallery_title[]="无线相簿";
 static const char return_label[]="返回";
 static const char gallery_open[]="打开无线相簿";
@@ -30,6 +31,10 @@ static const int selected_index[]={0,2,1};
 struct extension {
     word base[base_size/4];
     struct row album[2], eye[focus_mode_count][focus_mode_count];
+    struct row config[3];
+    int config_busy, config_request;
+    int silent_busy, silent_queued;
+    word silent_last_check, silent_preferred;
     void (*base_commit)(word, int, void *);
     int gallery_busy;
     int mode;
@@ -49,6 +54,7 @@ struct extension {
 #endif
 };
 static struct extension *published;
+#include "silent_shutter.h"
 enum eye_stage {
     eye_idle, eye_confirmed, eye_dispatch_rejected, eye_thread_failed,
     eye_loader_rejected, eye_open_failed, eye_symbol_failed,
@@ -122,17 +128,38 @@ static int (*open_portrait(void))(int)
 
 static int menu_code_level(void)
 {
-    int complete=1;
+    int lut_ready=1, config_ready=1;
     for (word i=0; i<sizeof portrait_menu_guards/sizeof *portrait_menu_guards; ++i) {
-        const volatile word *where=(const volatile word *)portrait_menu_guards[i][0];
-        const word resident=*where;
-        if (resident==portrait_menu_guards[i][2])
+        const word *guard=portrait_menu_guards[i];
+        const word resident=*(const volatile word *)guard[0];
+        if (resident==guard[3])
             continue;
-        if (resident!=portrait_menu_guards[i][1])
+        config_ready=0;
+        if (resident==guard[2])
+            continue;
+        if (resident!=guard[1])
             return 0;
-        complete=0;
+        lut_ready=0;
     }
-    return complete && (NX500_LUT_MENU || NX500_CAP_PROBE) ? 2 : 1;
+    if (!lut_ready || !(NX500_LUT_MENU || NX500_CAP_PROBE))
+        return 1;
+    return config_ready && NX500_LUT_MENU ? 3 : 2;
+}
+
+static void *apply_config(void *opaque)
+{
+    struct extension *layout=opaque;
+    struct row *rows=(struct row *)layout->base;
+    int (*execute)(const char *)=(void *)0xadd08;
+    const int save=layout->config_request==1;
+    const int status=execute(save
+        ? "exec /bin/sh /usr/lib/nx500-gallery/nx500-menu-config.sh save >/tmp/nx500-menu-config.log 2>&1"
+        : "exec /bin/sh /usr/lib/nx500-gallery/nx500-menu-config.sh restore >/tmp/nx500-menu-config.log 2>&1");
+    const char *title=status ? "配置管理 · 操作失败" :
+        save ? "配置管理 · 已保存" : "配置管理 · 已读取，请重启";
+    __atomic_store_n(&rows[29].title,(word)title,__ATOMIC_RELEASE);
+    __atomic_store_n(&layout->config_busy,0,__ATOMIC_RELEASE);
+    return 0;
 }
 
 static void *open_gallery(void *opaque)
@@ -242,7 +269,7 @@ static void commit(word key, int value, void *opaque)
     word thread;
 #if NX500_CAP_PROBE
     if (key==lut_key) {
-        if (value!=1 || layout!=published || menu_code_level()!=2 ||
+        if (value!=1 || layout!=published || menu_code_level()<2 ||
             *(const volatile word *)0x534e80!=(word)layout->cap ||
             __atomic_exchange_n(&layout->cap_busy,1,__ATOMIC_ACQUIRE))
             return;
@@ -255,7 +282,7 @@ static void commit(word key, int value, void *opaque)
 #endif
 #if NX500_LUT_MENU
     if (key==lut_key) {
-        if (layout!=published || menu_code_level()!=2) return;
+        if (layout!=published || menu_code_level()<2) return;
         const word visible=*(const volatile word *)0x534e80;
 #if NX500_CAP_ASYNC
         struct row *row=&((struct row *)layout->base)[28];
@@ -268,6 +295,31 @@ static void commit(word key, int value, void *opaque)
         return;
     }
 #endif
+    if (key==silent_key) {
+        if (layout==published) {
+            if ((unsigned)value<=1)
+                queue_silent(layout,value);
+            else if (value==silent_restore)
+                request_silent_restore(layout);
+        }
+        return;
+    }
+    if (key==config_key) {
+        if (value<1 || value>2 || layout!=published || menu_code_level()!=3 ||
+            *(const volatile word *)0x534e80!=(word)layout->config ||
+            __atomic_exchange_n(&layout->config_busy,1,__ATOMIC_ACQUIRE))
+            return;
+        struct row *rows=(struct row *)layout->base;
+        layout->config_request=value;
+        __atomic_store_n(&rows[29].title,(word)"配置管理 · 处理中",__ATOMIC_RELEASE);
+        if (create(&thread,0,apply_config,layout)==0)
+            detach(thread);
+        else {
+            __atomic_store_n(&rows[29].title,(word)"配置管理 · 操作失败",__ATOMIC_RELEASE);
+            __atomic_store_n(&layout->config_busy,0,__ATOMIC_RELEASE);
+        }
+        return;
+    }
     if (key==portrait_key) {
         if ((unsigned)value>=focus_mode_count)
             return;
@@ -304,9 +356,9 @@ __attribute__((visibility("default"))) int nx500_install_native_rows(void)
     struct row *const first=(void *)0x47cf78,*const last=(void *)0x47dc20;
     const struct row *canonical=(void *)0x47cfe4;
     const int level=menu_code_level();
-    const word target_count=level==2 ? 29 : 28;
+    const word target_count=level==3 ? 30 : level==2 ? 29 : 28;
 #if NX500_CAP_RECONCILE
-    if (level==2 && published && canonical->count==29 && canonical->children==(word)published) {
+    if (level>=2 && published && canonical->count==target_count && canonical->children==(word)published) {
         if (read_preference(lut_pref,2)) queue_lut(published,1);
         return 0;
     }
@@ -319,7 +371,7 @@ __attribute__((visibility("default"))) int nx500_install_native_rows(void)
         for (struct row *row=first; row<last; ++row) {
             if (row->children!=layout)
                 continue;
-            if (row->count!=24 && row->count!=28 && row->count!=29)
+            if (row->count!=24 && (row->count<28 || row->count>30))
                 return 1;
             ++matches;
         }
@@ -329,7 +381,7 @@ __attribute__((visibility("default"))) int nx500_install_native_rows(void)
             if (row->children==layout)
                 row->count=target_count;
 #if NX500_CAP_RECONCILE
-        if (level==2 && read_preference(lut_pref,2))
+        if (level>=2 && read_preference(lut_pref,2))
             queue_lut(published,1);
 #endif
         return 2;
@@ -386,6 +438,15 @@ __attribute__((visibility("default"))) int nx500_install_native_rows(void)
     layout->cap[1]=(struct row){(word)"运行一次",0,lut_key,1,0,{0}};
     ((struct row *)layout->base)[28]=(struct row){(word)"LUT 内存自检",0,lut_key,2,(word)layout->cap,{0}};
 #endif
+    layout->config_busy=0;
+    layout->config[0]=(struct row){(word)return_label,0,config_key,0,0,{0}};
+    layout->config[1]=(struct row){(word)"保存配置",0,config_key,1,0,{0}};
+    layout->config[2]=(struct row){(word)"读取配置",0,config_key,2,0,{0}};
+    ((struct row *)layout->base)[29]=(struct row){(word)config_title,0,config_key,3,(word)layout->config,{0}};
+    layout->silent_busy=0;
+    layout->silent_queued=-1;
+    layout->silent_last_check=0;
+    layout->silent_preferred=(word)saved_silent();
     published=layout;
     for (struct row *row=first; row<last; ++row) {
         if (row->count==26 && row->children==old) {
@@ -393,10 +454,11 @@ __attribute__((visibility("default"))) int nx500_install_native_rows(void)
             row->count=target_count;
         }
     }
+    request_silent_restore(layout);
     if (layout->mode!=focus_stock)
         queue_eye(layout,-1);
 #if NX500_CAP_ASYNC
-    if (level==2 && read_preference(lut_pref,2)) queue_lut(layout,1);
+    if (level>=2 && read_preference(lut_pref,2)) queue_lut(layout,1);
 #endif
     return 0;
 }

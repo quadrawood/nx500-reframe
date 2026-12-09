@@ -34,6 +34,10 @@ def main():
             hook = ELFFile(stream).get_section_by_name(section)
             if hook["sh_addr"] != address or not 0 < hook["sh_size"] <= size:
                 raise ValueError(f"Hook exceeds the verified instruction region: {name}")
+    subprocess.run([*cc, "-marm", "-nostdlib", "-static",
+                    f"-Wl,-T,{MENU / 'shutter_hooks.ld'}", "-Wl,-e,nx500_focus_restore",
+                    MENU / "shutter_focus_hook.S", MENU / "shutter_liveview_hook.S",
+                    "-o", out / "shutter-hooks.elf"], check=True)
     legacy = MENU / "legacy"
     subprocess.run([*cc, "-marm", "-O2", "-ffreestanding", "-fPIC", "-fvisibility=hidden",
                     "-fno-builtin", "-fno-stack-protector", "-fno-unwind-tables",

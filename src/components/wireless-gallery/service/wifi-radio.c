@@ -5,7 +5,6 @@
 #undef main
 #include "wifi_radio/trial-contract.h"
 #include "wifi_radio/probe.h"
-#include "wifi_radio/cfg80211_read.h"
 #include "wifi_radio/user_band.h"
 static int fingerprints(void){
  if(!hot_fingerprint(HOT_APP,HOT_APP_BYTES,HOT_APP_FNV))return failed("ORIGINAL_CAMERA_APP_CHANGED");
@@ -107,7 +106,7 @@ static int daemon_run(void){
  memset(&trial,0,sizeof trial);trial.old_power=-1;trial.owner=getpid();trial.owner_tick=proc_ticks(getpid());strcpy(trial.package,INSTALLED "/bin");
  if(!trial.owner_tick||!state_save()){send_ready(0);return 1;}
  capture_lock=run_guard();if(capture_lock<0){failed("SRW_BUSY_NO_RADIO_PREPARATION");return early_failure();}
- if(!baseline()||!ram_module())return early_failure();
+ if(!baseline()||(!strcmp(trial.region,"CN")&&!ram_module()))return early_failure();
  if(trial.rvf_pid){
   struct rvf_owner owner;
   if(!radio_rvf_owner(&owner)||owner.phase!=RVF_ENTERING||owner.ap_up>=0||
@@ -201,7 +200,7 @@ int main(int argc,char**argv){
  if(argc==2&&!strcmp(argv[1],"--read-width"))return !ap_read_width(NXL_AP_MHZ);
  if(argc==2&&!strcmp(argv[1],"--read-width-44"))return !ap_read_width(5220);
  if(argc==2&&!strcmp(argv[1],"--confirm-profile"))return confirm_profile();
- if(argc==2&&!strcmp(argv[1],"--version")){puts("NXL_RADIO_VERSION=" RADIO_VERSION "; CN_CH48_HT40_MINUS; OEM_ROLLBACK");return 0;}
+ if(argc==2&&!strcmp(argv[1],"--version")){puts("NXL_RADIO_VERSION=" RADIO_VERSION "; DEVICE_REGION_CH44_48_HT40; OEM_ROLLBACK");return 0;}
  signal(SIGPIPE,SIG_IGN);signal(SIGHUP,SIG_IGN);signal(SIGTERM,radio_signal);signal(SIGINT,radio_signal);
  if(argc!=2)return 2;
  if(!strcmp(argv[1],"--stock-album-ready"))return !stock_radio_ready();

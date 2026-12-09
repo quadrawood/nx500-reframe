@@ -296,7 +296,7 @@ static int wifi_poll(void){
  }else{
   if(wifi_is_rvf()&&wifi_native_popup&&!wifi_close_requested)wifi_native_prompt_restore();
   if(wifi_is_rvf()&&!wifi_close_requested&&!wifi_native_released)wifi_native_focus(0);
-  wifi_qr_valid=0;wifi_flow_ready=wifi_native_released;strcpy(notice,strstr(wifi_output,"REGION_WIFI_BUSY")?"关闭 Wi-Fi，重启后再试":strstr(wifi_output,"REGION_")?"无线地区写入失败，请查看诊断":strstr(wifi_output,"HOTSPOT_STOCK_24_UNCONFIRMED")?"无法确认 2.4 GHz 频道":strstr(wifi_output,"HOTSPOT_STOCK_WRONG_BAND")?"原厂热点未使用 2.4 GHz":strstr(wifi_output,"ALBUM_WPA2_REQUIRED")?"请在原厂设置启用 WPA2 热点":strstr(wifi_output,"ALBUM_WEB_FAILED")?"图库网页启动失败":strstr(wifi_output,"SRW_BUSY")?"显影中，请稍后再连接":strstr(wifi_output,"USB_")?"请先安全断开 USB":strstr(wifi_output,"CHECKSUM_TOOL_")?"图传校验工具无法使用":strstr(wifi_output,"MISMATCH")?"图传文档校验失败，请重新安装":strstr(wifi_output,"HOTSPOT_ORIGINAL_NETWORK_BUSY")?"请先关闭原厂无线功能":"热点未启动，按 Wi-Fi 退出");
+  wifi_qr_valid=0;wifi_flow_ready=wifi_native_released;strcpy(notice,strstr(wifi_output,"REGION_UNAVAILABLE")?"无法读取无线地区":(strstr(wifi_output,"CFG_PROFILE_CHANNEL")||strstr(wifi_output,"CFG_PROFILE_RULE"))?"当前地区的 5 GHz 信道无法使用":strstr(wifi_output,"HOTSPOT_STOCK_24_UNCONFIRMED")?"无法确认 2.4 GHz 频道":strstr(wifi_output,"HOTSPOT_STOCK_WRONG_BAND")?"原厂热点未使用 2.4 GHz":strstr(wifi_output,"ALBUM_WPA2_REQUIRED")?"请在原厂设置启用 WPA2 热点":strstr(wifi_output,"ALBUM_WEB_FAILED")?"图库网页启动失败":strstr(wifi_output,"SRW_BUSY")?"显影中，请稍后再连接":strstr(wifi_output,"USB_")?"请先安全断开 USB":strstr(wifi_output,"CHECKSUM_TOOL_")?"图传校验工具无法使用":strstr(wifi_output,"MISMATCH")?"图传文档校验失败，请重新安装":strstr(wifi_output,"HOTSPOT_ORIGINAL_NETWORK_BUSY")?"请先关闭原厂无线功能":"热点未启动，按 Wi-Fi 退出");
  }
  if(wifi_close_requested){
   if(command!=3)wifi_stop_start();

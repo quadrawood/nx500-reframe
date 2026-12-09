@@ -296,7 +296,7 @@ static int wifi_poll(void){
  }else{
   if(wifi_is_rvf()&&wifi_native_popup&&!wifi_close_requested)wifi_native_prompt_restore();
   if(wifi_is_rvf()&&!wifi_close_requested&&!wifi_native_released)wifi_native_focus(0);
-  wifi_qr_valid=0;wifi_flow_ready=wifi_native_released;strcpy(notice,strstr(wifi_output,"REGION_WIFI_BUSY")?"請關閉 Wi-Fi，重開機後再試":strstr(wifi_output,"REGION_")?"無線地區寫入失敗，請查看診斷":strstr(wifi_output,"HOTSPOT_STOCK_24_UNCONFIRMED")?"無法確認 2.4 GHz 頻道":strstr(wifi_output,"HOTSPOT_STOCK_WRONG_BAND")?"原廠熱點未使用 2.4 GHz":strstr(wifi_output,"ALBUM_WPA2_REQUIRED")?"請在原廠設定啟用 WPA2 熱點":strstr(wifi_output,"ALBUM_WEB_FAILED")?"相簿網頁啟動失敗":strstr(wifi_output,"SRW_BUSY")?"顯影中，請稍後再連線":strstr(wifi_output,"USB_")?"請先安全斷開 USB":strstr(wifi_output,"CHECKSUM_TOOL_")?"圖傳校驗工具無法使用":strstr(wifi_output,"MISMATCH")?"圖傳檔案校驗失敗，請重新安裝":strstr(wifi_output,"HOTSPOT_ORIGINAL_NETWORK_BUSY")?"原廠無線功能使用中，請先關閉":"熱點未啟動，請按 Wi-Fi 停止");
+  wifi_qr_valid=0;wifi_flow_ready=wifi_native_released;strcpy(notice,strstr(wifi_output,"REGION_UNAVAILABLE")?"無法讀取無線地區":(strstr(wifi_output,"CFG_PROFILE_CHANNEL")||strstr(wifi_output,"CFG_PROFILE_RULE"))?"目前地區的 5 GHz 信道無法使用":strstr(wifi_output,"HOTSPOT_STOCK_24_UNCONFIRMED")?"無法確認 2.4 GHz 頻道":strstr(wifi_output,"HOTSPOT_STOCK_WRONG_BAND")?"原廠熱點未使用 2.4 GHz":strstr(wifi_output,"ALBUM_WPA2_REQUIRED")?"請在原廠設定啟用 WPA2 熱點":strstr(wifi_output,"ALBUM_WEB_FAILED")?"相簿網頁啟動失敗":strstr(wifi_output,"SRW_BUSY")?"顯影中，請稍後再連線":strstr(wifi_output,"USB_")?"請先安全斷開 USB":strstr(wifi_output,"CHECKSUM_TOOL_")?"圖傳校驗工具無法使用":strstr(wifi_output,"MISMATCH")?"圖傳檔案校驗失敗，請重新安裝":strstr(wifi_output,"HOTSPOT_ORIGINAL_NETWORK_BUSY")?"原廠無線功能使用中，請先關閉":"熱點未啟動，請按 Wi-Fi 停止");
  }
  if(wifi_close_requested){
   if(command!=3)wifi_stop_start();

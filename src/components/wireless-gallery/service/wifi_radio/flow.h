@@ -9,8 +9,6 @@ static int prepare_trial(void){
  trial.module_dirty=1;if(!phase_save(P_POWER)||!radio_power_on())return 0;
  if(!phase_save(P_UNLOAD)||!unload_driver())return 0;
  if(!phase_save(P_LOAD)||!load_driver(1))return failed("FIVE_GHZ_MODULE_LOAD_FAILED");
- int legacy=range_table(1);if(trial.child)return failed("LEGACY_QUERY_CHILD_PENDING");if(!legacy)note("LEGACY_UAP_BSS_LIST_IS_NOT_PHY_CAPABILITY");error_reason[0]=0;
- if(!cfg80211_ready())return 0;
  if(!hot_same_epoch(&s)||s.state||s.owned)return failed("NATIVE_BASELINE_CHANGED_BEFORE_SET");
  trial.band_dirty=1;if(!phase_save(P_SET)||!band_exchange(trial.old_band,1))return 0;
  if(physical_usb()!=0||trial_stop)return failed("AP_LAUNCH_CANCELLED");

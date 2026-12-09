@@ -30,22 +30,36 @@ static int cfg_phy(const unsigned char*p,size_t n,struct cfg_seen*s){struct cfg_
  while((r=cfg_next(&c,&a))>0){if(a.type==NL80211_ATTR_WIPHY){if(s->have_phy||!cfg_u32(&a,&phy)||phy!=s->wiphy)return 0;s->have_phy=1;}else if(a.type==NL80211_ATTR_WIPHY_BANDS){if(have)return 0;bands=a;have=1;}}
  if(r<0||!s->have_phy||!have||!cfg_bands(&bands,s))return 0;s->have_bands=1;char line[180];snprintf(line,sizeof line,"CFG_PHY ifindex=%u wiphy=%u present=%u allowed=%u vht=%u frequencies=%u",s->ifindex,s->wiphy,s->present,s->allowed,s->vht,s->count);note(line);return 1;
 }
-/* The pinned Linux 3.5 serializer has HT attrs 3..6 and no VHT attrs,
- * also in NX1. Absence cannot be an 11ac rejection. The DE rules and actual
- * enabled channels remain mandatory. No SET_REG or custom regulatory IOCTL. */
+/* Validate the country actually reported by the driver. The pinned CN
+ * supplemental table retains its exact contract. On the stock table, one
+ * rule must cover all of HT40 across channels 44 and 48. */
 static int cfg_reg(const unsigned char*p,size_t n,struct cfg_seen*s){
  struct cfg_cursor c={p,n};struct cfg_attr a,rules={0};int r,alpha=0,have=0;
- while((r=cfg_next(&c,&a))>0){if(a.type==NL80211_ATTR_REG_ALPHA2){if(alpha||a.n!=3||memcmp(a.p,"CN\0",3))return 0;alpha=1;}else if(a.type==NL80211_ATTR_REG_RULES){if(have)return 0;rules=a;have=1;}}
- if(r<0||!alpha||!have)return 0;struct cfg_cursor list={rules.p,rules.n};struct cfg_attr item;unsigned count=0,low=0,base=0;
+ int pinned_cn=!strcmp(trial.region,"CN");
+ while((r=cfg_next(&c,&a))>0){
+  if(a.type==NL80211_ATTR_REG_ALPHA2){if(alpha||a.n!=3||memcmp(a.p,trial.region,3))return 0;alpha=1;}
+  else if(a.type==NL80211_ATTR_REG_RULES){if(have)return 0;rules=a;have=1;}
+ }
+ if(r<0||!alpha||!have)return 0;struct cfg_cursor list={rules.p,rules.n};struct cfg_attr item;unsigned count=0,low=0,base=0;int ht40=0;
  while((r=cfg_next(&list,&item))>0){if(++count>32)return 0;struct cfg_cursor rc={item.p,item.n};struct cfg_attr v;uint32_t words[6]={0};unsigned seen=0;int q;
   while((q=cfg_next(&rc,&v))>0){if(v.type>=1&&v.type<=6){unsigned bit=1u<<(v.type-1);if((seen&bit)||!cfg_u32(&v,&words[v.type-1]))return 0;seen|=bit;}}
   if(q<0||seen!=63)return 0;uint32_t flags=words[0],start=words[1],end=words[2],bw=words[3],gain=words[4],eirp=words[5];
   char line[220];snprintf(line,sizeof line,"CFG_REG_RULE start_khz=%u end_khz=%u bandwidth_khz=%u flags=%u ant_gain_raw=%u eirp_raw=%u",start,end,bw,flags,gain,eirp);note(line);
-  if(start==2402000&&end==2482000&&bw==40000&&flags==0&&gain==2000&&eirp==0)base++;
-  else if(start==5150000&&end==5250000&&bw==80000&&flags==8&&gain==10000&&eirp==0)low++;
-  else return 0;
+  if(start>=end||!bw)return 0;
+  if(pinned_cn){
+   if(start==2402000&&end==2482000&&bw==40000&&flags==0&&gain==2000&&eirp==0)base++;
+   else if(start==5150000&&end==5250000&&bw==80000&&flags==8&&gain==10000&&eirp==0)low++;
+   else return 0;
+  }else if(start<=5210000&&end>=5250000){
+   /* A rule covering this whole channel pair must permit initiation. */
+   if(bw<40000||(flags&~(uint32_t)NL80211_RRF_NO_OUTDOOR))return 0;
+   ht40=1;
+  }
  }
- if(r<0||count!=2||base!=1||low!=1)return 0;s->have_reg=1;note("CFG_CN_LOW_RULE_CONFIRMED indoor_only=1 no_other_5GHz_band=1");return 1;
+ if(r<0||(pinned_cn?(count!=2||base!=1||low!=1):!ht40))return 0;
+ s->have_reg=1;
+ note(pinned_cn?"CFG_CN_LOW_RULE_CONFIRMED indoor_only=1 no_other_5GHz_band=1":"CFG_DEVICE_REGION_HT40_RULE_CONFIRMED");
+ return 1;
 }
 static int cfg_reply(int f,uint32_t seq,unsigned family,unsigned command,int kind,struct cfg_seen*s,unsigned long long end){
  unsigned char*b=malloc(65536);if(!b)return 0;int ok=0;
@@ -73,7 +87,9 @@ static int cfg80211_ready(void){
  ok=cfg_request(f,seq,GENL_ID_CTRL,CTRL_CMD_GETFAMILY,CTRL_ATTR_FAMILY_NAME,"nl80211",8)&&cfg_reply(f,seq,GENL_ID_CTRL,CTRL_CMD_NEWFAMILY,0,&s,end);seq++;
  if(ok)ok=cfg_request(f,seq,s.family,NL80211_CMD_GET_INTERFACE,NL80211_ATTR_IFINDEX,&s.ifindex,4)&&cfg_reply(f,seq,s.family,NL80211_CMD_NEW_INTERFACE,1,&s,end);seq++;
  if(ok)ok=cfg_request(f,seq,s.family,NL80211_CMD_GET_WIPHY,NL80211_ATTR_WIPHY,&s.wiphy,4)&&cfg_reply(f,seq,s.family,NL80211_CMD_NEW_WIPHY,2,&s,end);seq++;
- if(ok)ok=cfg_reg_request(f,seq,s.family)&&cfg_reply(f,seq,s.family,NL80211_CMD_GET_REG,3,&s,end);close(f);
- if(!ok)return failed("CFG_PHY_OR_CN_RULE_QUERY_INCOMPLETE");if(s.present!=3u||s.allowed!=s.present)return failed("CFG_CN_PROFILE_CHANNEL_DISABLED_OR_RESTRICTED");if(!s.have_reg)return failed("CFG_CN_PROFILE_RULE_NOT_CONFIRMED");
- note(s.vht==s.present?"CFG_VHT_DECLARED":"CFG_VHT_NOT_REPORTED_BY_PINNED_LINUX_3_5 not_a_hardware_capability_result=1");note("CFG_CN_PROFILE_CHANNELS_READY actual_AP_frequency_and_width_not_yet_measured=1");return 1;
+ if(!ok){close(f);return failed("CFG_PHY_QUERY_INCOMPLETE");}
+ if(s.present!=3u||s.allowed!=s.present){close(f);return failed("CFG_PROFILE_CHANNEL_DISABLED_OR_RESTRICTED");}
+ ok=cfg_reg_request(f,seq,s.family)&&cfg_reply(f,seq,s.family,NL80211_CMD_GET_REG,3,&s,end);close(f);
+ if(!ok||!s.have_reg)return failed("CFG_PROFILE_RULE_NOT_CONFIRMED");
+ note(s.vht==s.present?"CFG_VHT_DECLARED":"CFG_VHT_NOT_REPORTED_BY_PINNED_LINUX_3_5 not_a_hardware_capability_result=1");note("CFG_PROFILE_CHANNELS_READY actual_AP_frequency_and_width_not_yet_measured=1");return 1;
 }

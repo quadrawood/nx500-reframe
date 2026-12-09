@@ -14,7 +14,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent
 SOURCES = ROOT / "components"
 sys.path[:0] = [str(ROOT / "firmware"), str(SOURCES / "picture-wizard")]
-from image import (APP, P7_SHA, RELEASE_SHA, STOCK_LIBRARIES, STOCK_SHA, attributes,
+from image import (APP, P7_SHA, RELEASE_SHA, RELEASE_VERSION, STOCK_LIBRARIES, STOCK_SHA, attributes,
                    digest, dump_member, firmware_file, install_files, make_candidate,
                    read_image, release_image, unpack_rootfs)
 
@@ -59,6 +59,10 @@ def build_lut(args):
                     "-marm", "-O2", "-static", "-Wall", "-Wextra", "-Werror", "-DNX500_CAP_ROM=1",
                     "-I", args.out, "-I", source.parent, source, "-o", args.out / "nx500_cap147.arm"],
                    check=True)
+    subprocess.run([args.zig, "cc", "-target", "arm-linux.3.5-musleabi", "-mcpu=cortex_a9",
+                    "-marm", "-O2", "-static", "-Wall", "-Wextra", "-Werror",
+                    SOURCES / "native-menu/shutter_state.c", "-o", args.out / "nxl-shutter-state"],
+                   check=True)
     print(library)
 
 
@@ -77,7 +81,8 @@ def build_portrait(args):
 
 
 def build_gallery(args):
-    module("gallery", SOURCES / "wireless-gallery/build.py").build(args.zig, args.out, args.stock_libs)
+    module("gallery", SOURCES / "wireless-gallery/build.py").build(
+        args.zig, args.out, args.stock_libs, camera=args.camera)
 
 
 COMPONENTS = {"lut": build_lut, "portrait": build_portrait, "gallery": build_gallery}
@@ -95,8 +100,8 @@ def build_firmware(args):
 
 
 def build_candidate(args):
-    if not re.fullmatch(r"1\.\d{2}", args.version) or args.version <= "1.53":
-        raise ValueError("Choose a candidate version greater than 1.53 in 1.xx format.")
+    if not re.fullmatch(r"1\.\d{2}", args.version) or args.version <= RELEASE_VERSION:
+        raise ValueError(f"Choose a candidate version greater than {RELEASE_VERSION} in 1.xx format.")
     output = staged_output(args.out)
     zig, zstd, debugfs, e2fsck = map(tool, (args.zig, args.zstd, args.debugfs, args.e2fsck))
     with tempfile.TemporaryDirectory(prefix="nx500-candidate-", dir=output.parent) as directory:
@@ -105,7 +110,8 @@ def build_candidate(args):
         base = release_image(factory, scratch / "reference.bin", zstd)
         root = scratch / "rootfs.img"
         unpack_rootfs(base[1][6]["data"], root)
-        dump_member(debugfs, root, APP, scratch / "original-app")
+        camera = scratch / "original-app"
+        dump_member(debugfs, root, APP, camera)
         selected = args.component or list(COMPONENTS)
         stock_libs = scratch / "stock-libs"
         if any(item in selected for item in ("portrait", "gallery")):
@@ -117,10 +123,13 @@ def build_candidate(args):
         for name in dict.fromkeys(selected):
             out = scratch / name
             out.mkdir()
-            COMPONENTS[name](SimpleNamespace(factory=factory, zig=zig, stock_libs=stock_libs, out=out))
+            COMPONENTS[name](SimpleNamespace(factory=factory, zig=zig, stock_libs=stock_libs,
+                                             out=out, camera=camera))
             if name == "lut":
                 p7 = (out / "p7.147.bin").read_bytes()
                 replacements.update({NATIVE: out / Path(NATIVE).name, "/usr/lib/nx-menu.so": out / Path(NATIVE).name})
+                replacements[f"{GALLERY}/bin/nxl-shutter-state"] = out / "nxl-shutter-state"
+                replacements[f"{GALLERY}/nx500-menu-config.sh"] = SOURCES / "native-menu/nx500-menu-config.sh"
             elif name == "portrait":
                 replacements[GALLERY + "/portrait/nxl-portrait6.so"] = out / "nxl-portrait6.so"
             else:
@@ -169,13 +178,15 @@ def main():
     candidate.add_argument("--e2fsck", default="e2fsck")
     candidate.add_argument("--component", choices=COMPONENTS, action="append")
     candidate.add_argument("--lut-icons", type=Path, help="Folder containing replacement LCD/HDMI LUT previews")
-    verify = subparsers.add_parser("verify", help="check the published V1.53 nx500.bin")
+    verify = subparsers.add_parser("verify", help=f"check the published V{RELEASE_VERSION} nx500.bin")
     verify.add_argument("image", type=Path)
     for target in COMPONENTS:
         part = subparsers.add_parser(target)
         part.add_argument("--zig", type=Path, required=True)
         part.add_argument("--out", type=Path, required=True)
         part.add_argument("--factory" if target == "lut" else "--stock-libs", type=Path, required=True)
+        if target == "gallery":
+            part.add_argument("--camera", type=Path, required=True, help="di-camera-app from the V1.57 image")
     args = parser.parse_args()
     if args.target == "firmware":
         build_firmware(args)
@@ -184,7 +195,7 @@ def main():
         build_candidate(args)
         return
     if args.target == "verify":
-        read_image(args.image, "1.53", RELEASE_SHA)
+        read_image(args.image, RELEASE_VERSION, RELEASE_SHA)
         print(f"{RELEASE_SHA}  {args.image}")
         return
     args.zig = args.zig.resolve(strict=True)

@@ -45,13 +45,20 @@ def compile_panel(zig, out, stock_libs, env):
             raise ValueError("The album panel does not satisfy the NX500 loader ABI.")
 
 
-def build(zig, out, stock_libs):
-    env = dict(os.environ, ZIG_LOCAL_CACHE_DIR=str(out / "zig-local"))
-    compile_panel(zig, out, stock_libs, env)
+def compile_services(zig, out, env, camera=None):
     cc = [zig, "cc", "-target", "arm-linux.3.5-musleabi", "-mcpu=cortex_a9", "-O2", "-static", "-s"]
     with tempfile.TemporaryDirectory(prefix="reframe-wifi-", dir=out) as directory:
         wifi = Path(directory) / "service"
         shutil.copytree(HERE / "service", wifi)
+        if camera is not None:
+            identity = wifi / "wifi_hotspot_contract.h"
+            text = identity.read_text(encoding="utf-8")
+            payload = camera.read_bytes()
+            text, matched = re.subn(r"(?m)^#define HOT_APP_FNV 0x[0-9a-f]+u$",
+                                    f"#define HOT_APP_FNV 0x{fingerprint(payload):08x}u", text)
+            if matched != 1 or f"#define HOT_APP_BYTES {len(payload)}u" not in text.splitlines():
+                raise ValueError("Unexpected camera application identity contract.")
+            identity.write_text(text, encoding="utf-8")
         server = out / "nxl-wifi-server"
         subprocess.run([*cc, wifi / "wifi-server.c", "-o", server], check=True, env=env)
         contract = wifi / "wifi_radio/trial-contract.h"
@@ -63,5 +70,12 @@ def build(zig, out, stock_libs):
             raise ValueError("Unexpected Wi-Fi server identity contract.")
         contract.write_bytes(text.encode("utf-8"))
         subprocess.run([*cc, wifi / "wifi-radio.c", "-o", out / "nxl-wifi-radio"], check=True, env=env)
+
+
+def build(zig, out, stock_libs, *, camera):
+    env = dict(os.environ, ZIG_LOCAL_CACHE_DIR=str(out / "zig-local"))
+    compile_panel(zig, out, stock_libs, env)
+    compile_services(zig, out, env, camera=camera)
+    cc = [zig, "cc", "-target", "arm-linux.3.5-musleabi", "-mcpu=cortex_a9", "-O2", "-static", "-s"]
     subprocess.run([*cc, "-Wall", "-Wextra", "-Werror", HERE / "region-cn.c", "-o", out / "nxl-region-cn"],
                    check=True, env=env)

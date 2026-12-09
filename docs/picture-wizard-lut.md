@@ -4,7 +4,7 @@
 
 ## 下载 V1.53 的 11 档 LUT
 
-[打包下载全部 11 档](https://github.com/quadrawood/nx500-reframe/releases/download/v1.53/NX500-Reframe-V1.53-LUTs.zip)。这些原生 BIN 从 V1.53 发布镜像的 P7 逐档提取，并和源码色表及档位清单逐字节核对。
+[打包下载全部 11 档](https://github.com/quadrawood/nx500-reframe/releases/download/v1.53/NX500-Reframe-V1.53-LUTs.zip)。这些原生 BIN 从 V1.53 发布镜像的 P7 逐档提取，并和源码色表及档位清单逐字节核对。V1.57 的 P7 分区与 V1.53 完全一致，这些 LUT 可继续使用。
 
 | 原厂画面向导 | V1.53 风格 | 表文件 |
 | --- | --- | --- |

@@ -66,10 +66,6 @@ if [ "$mode" = hotspot24 ]; then
     armed=yes
     start_hotspot --hotspot-start-24
 else
-    if ! migration=$("$D/bin/nxl-region-cn" --apply); then
-        reason=$(printf '%s\n' "$migration" | awk '/^REGION_[A-Z0-9_]+$/ && length($0)<=64 {print;exit}')
-        report_failure region "${reason:-REGION_APPLY_FAILED}"
-    fi
     "$BIN" --web-stop >/dev/null || report_failure preflight ALBUM_WEB_STOP_FAILED
     armed=yes
     "$RADIO" --prepare >/dev/null || report_failure preflight ALBUM_RADIO_PREPARE_FAILED

@@ -133,9 +133,10 @@ static int unload_driver(void){
  const char*names[]={"sd8xxx","mlan","cfg80211"};for(unsigned i=0;i<3;i++){if(!loaders_idle())return failed("FOREIGN_DRIVER_COMMAND_PRESENT");int p=module_present(names[i]);if(p<0)return failed("MODULE_STATE_UNREADABLE");if(p){const char*args[]={"/sbin/rmmod",names[i],NULL};if(!command(args,4000))return failed("MODULE_UNLOAD_FAILED");}if(module_present(names[i])!=0)return failed("MODULE_STILL_LOADED");}return 1;
 }
 static int load_driver(int probe){
- const char*region=probe?"CN":trial.region;
- const char*cfg=probe?TRIAL_TMP "/cfg80211-cn-low5g.ko":"/lib/modules/cfg80211.ko";
- if(probe&&!hot_fingerprint(cfg,RADIO_MODULE_BYTES,RADIO_MODULE_FNV))return failed("TEST_REGDB_IDENTITY_FAILED");
+ const char*region=trial.region;
+ int cn_probe=probe&&!strcmp(region,"CN");
+ const char*cfg=cn_probe?TRIAL_TMP "/cfg80211-cn-low5g.ko":"/lib/modules/cfg80211.ko";
+ if(cn_probe&&!hot_fingerprint(cfg,RADIO_MODULE_BYTES,RADIO_MODULE_FNV))return failed("TEST_REGDB_IDENTITY_FAILED");
  char reg[32],reg2[32],mac[40];snprintf(reg,sizeof reg,"ieee80211_regdom=%s",region);snprintf(reg2,sizeof reg2,"reg_alpha2=%s",region);snprintf(mac,sizeof mac,"mac_addr=%s",trial.mac);
  const char*a[]={"/sbin/insmod",cfg,reg,NULL};const char*b[]={"/sbin/insmod","/lib/modules/mlan.ko",NULL};
  const char*c[]={"/sbin/insmod","/lib/modules/sd8xxx.ko","cfg80211_wext=15","txpwrlimit_cfg=mrvl/txpwrlimit_cfg.bin","cal_data_cfg=mrvl/WlanCalData_ext.conf","fw_name=mrvl/sd8887_uapsta.bin",reg2,mac,probe?"drv_mode=2":"drv_mode=1",probe?"uap_name=uap":NULL,probe?"max_uap_bss=1":NULL,probe?PROBE_MASK:NULL,NULL};
@@ -149,9 +150,9 @@ static int parse_ghz(const char*p,int*used){
  while(*q>='0'&&*q<='9'){if(++n>3)return 0;minor=minor*10+*q++-'0';}if(!n)return 0;while(n++<3)minor*=10;while(*q==' ')q++;if(strncmp(q,"GHz",3))return 0;*used=(int)(q+3-p);return major*1000+minor;
 }
 static int check_range_text(const char*b,int probe){
- if(!strstr(b,"channels in total"))return failed("CHANNEL_TABLE_MISSING");int any=0,target=0,count=0;
- for(const char*p=b;*p;p++){int used=0,mhz;if(p>b&&((p[-1]>='0'&&p[-1]<='9')||p[-1]=='.'))continue;if((mhz=parse_ghz(p,&used))>0){count++;if(mhz>=4900)any=1;if(mhz==5220||mhz==5240)target|=1<<((mhz-5220)/20);p+=used-1;}}
- return count>0&&(probe?target==3:!any);
+ if(!strstr(b,"channels in total"))return failed("CHANNEL_TABLE_MISSING");int has_24=0,target=0;
+ for(const char*p=b;*p;p++){int used=0,mhz;if(p>b&&((p[-1]>='0'&&p[-1]<='9')||p[-1]=='.'))continue;if((mhz=parse_ghz(p,&used))>0){if(mhz>=2412&&mhz<=2484)has_24=1;if(mhz==5220||mhz==5240)target|=1<<((mhz-5220)/20);p+=used-1;}}
+ return probe?target==3:has_24;
 }
 static int range_table(int probe){
  const char*a[]={"/usr/bin/iwlist",probe?"uap0":"mlan0","freq",NULL};if(!command(a,3000))return failed("CHANNEL_TABLE_QUERY_FAILED");

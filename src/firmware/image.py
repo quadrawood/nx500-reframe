@@ -12,9 +12,10 @@ from zipfile import ZipFile
 from slp_tool import build, crc_jamcrc, parse
 
 STOCK_SHA = "f4c238e811970cf858b5d734119477ea191d35cd29d9f84b584157ecfc4ee997"
-RELEASE_SHA = "fba5e8bde46a79ffaa5034036c8bac828dbd6f2c6c205a605e2a981ea4fe456c"
+RELEASE_VERSION = "1.57"
+RELEASE_SHA = "679f9a449bcd3b7cb362868a96b2eacc4b63f2fe086fdb732cf2c5974ddf41c5"
 P7_SHA = "0f71424b46240834ed25fbbdb0788e13f57c03f58bb3c095daf3d049980f3de4"
-PATCH = Path(__file__).resolve().parent / "nx500-reframe-v153.zst"
+PATCH = Path(__file__).resolve().parent / "nx500-reframe-v157.zst"
 APP = "/usr/apps/com.samsung.di-camera-app/bin/di-camera-app"
 STOCK_LIBRARIES = (
     "/lib/ld-2.13.so", "/lib/libc-2.13.so", "/lib/libdl-2.13.so",
@@ -65,7 +66,7 @@ def release_image(stock, output, zstd):
         raise ValueError(f"Input must be the unmodified Samsung NX500 1.12 image: {stock}")
     subprocess.run([zstd, "-d", "-q", "--memory=512MB", f"--patch-from={stock}",
                     PATCH, "-o", output], check=True)
-    return read_image(output, "1.53", RELEASE_SHA)
+    return read_image(output, RELEASE_VERSION, RELEASE_SHA)
 
 
 def exact_read(stream, size):
