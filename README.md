@@ -114,7 +114,7 @@ NX500 Reframe 是基于三星 NX500 原厂 1.12 的固件修改项目。实时 L
 
 ## 致谢
 
-- 感谢 **NoireSchwarz / NX500-metol** 及其上游 **WApaperplane**。Metol 提供了 LUT 格式与转换工具、滤镜风格和取景／成片选表的参考。项目在原厂画面向导中实现独立的选色链路，并参考了 Metol 的回滚和排障经验。[NX500-metol](https://github.com/WApaperplane/NX500-metol)
+- 感谢 **WApaperplane / NX500-metol**。Metol 提供了 LUT 格式与转换工具、滤镜风格和取景／成片选表的参考。项目在原厂画面向导中实现独立的选色链路，并参考了 Metol 的回滚和排障经验。[NX500-metol](https://github.com/WApaperplane/NX500-metol)
 - 感谢 **NoireSchwarz / NX500 SRW Reprocessing and 6.5K Oversampling Research**。NX LUT Lite 0.4.1 的 SoftAP 就绪流程、双频相簿面板、网页服务和 Portrait6 YuNet 源码支持了本项目的无线相簿与人眼对焦移植。其中文原厂恢复说明也记录了实机软砖恢复流程。[NX500_SRW_reprocessing_6.5K-oversampling](https://github.com/NoireSchwarz/NX500_SRW_reprocessing_6.5K-oversampling)
 - 感谢 **Otto Kiksmaler、Vasile Dumitrescu 和社区贡献者**。上游项目记录了 NX500／NX1 按键、相机命令、休眠映像和 SD 卡模块接入，并提供了无镜头释放、电子快门、视频规格及 `nx-on-wake` 的研究起点。[ottokiksmaler/nx500_nx1_modding](https://github.com/ottokiksmaler/nx500_nx1_modding)
 - 感谢 **Samsung NX Files** 维护三星 NX 资料镜像。它是本项目查阅三星公开发布的 NX500 开源源码、获取原厂 1.12 固件和维修资料的来源。[Samsung NX Files](https://nxfiles.nx.tc/files/) · [NX500 开源源码目录](https://nxfiles.nx.tc/files/NX500/Source/)
