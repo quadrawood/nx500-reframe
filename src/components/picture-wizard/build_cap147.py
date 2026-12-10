@@ -56,7 +56,7 @@ def build_p7(stage,stock,zig):
                       .replace('0x80051d7c','0x80051d98')
                       .replace('0x204','0x220').replace('0xbc','0xa0'),encoding='ascii')
     subprocess.run([*cc,'-marm','-nostdlib','-static','-DNX500_PW_CAP_SAFE','-DNX500_PW_REGISTER_TABLES',
-                    '-DNX500_PW_OEM_COLOR_SPACE','-DNX500_PW_NEUTRAL_RGB','-I',stage,
+                    '-DNX500_PW_OEM_COLOR_SPACE','-DNX500_PW_NATIVE_SLIDERS','-I',stage,
                     '-DNX500_CAP_ROM=1',
                     f'-Wl,-T,{linker}','-Wl,-e,nx500_lut_submit',
                     '-o',elf,HERE/'p7_pw137.S',HERE/'p7_cap147_submit.S'],

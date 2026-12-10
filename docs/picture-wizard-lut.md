@@ -4,7 +4,7 @@
 
 ## 下载 V1.53 的 11 档 LUT
 
-[打包下载全部 11 档](https://github.com/quadrawood/nx500-reframe/releases/download/v1.53/NX500-Reframe-V1.53-LUTs.zip)。这些原生 BIN 从 V1.53 发布镜像的 P7 逐档提取，并和源码色表及档位清单逐字节核对。V1.57 的 P7 分区与 V1.53 完全一致，这些 LUT 可继续使用。
+[打包下载全部 11 档](https://github.com/quadrawood/nx500-reframe/releases/download/v1.53/NX500-Reframe-V1.53-LUTs.zip)。这些原生 BIN 从 V1.53 发布镜像的 P7 逐档提取，并和源码色表及档位清单逐字节核对。V1.58 更新了 P7 的参数读取逻辑，11 张表的字节仍与这些文件一致。
 
 | 原厂画面向导 | V1.53 风格 | 表文件 |
 | --- | --- | --- |
@@ -23,6 +23,8 @@
 每张表为 17³ 节点的全范围 BT.601 CrCbY 原生格式，含填充共 19,712 字节。电脑预览时将 `encoding.json` 与 BIN 放在同一目录。将表用于另一个 Reframe 档位时，使用换表工具的 `--native` 参数，再重编候选固件。[编码元数据](luts/v1.53/encoding.json) · [新增与替换 LUT](../README.md#2-新增与替换-lut) · [来源与许可](../NOTICE.md)
 
 ## 固件实现
+
+V1.58 修复了开启 LUT 后画面向导上方的调整项失效的问题。启用替换 LUT 时，P7 从当前档位读取红、绿、蓝增益、色相、饱和度、锐度和对比度。已保存的非默认值会开始应用。将各项恢复默认，可对照原有 LUT 效果。[P7 参数读取](../src/components/picture-wizard/p7_pw137.S) · [P7 构建](../src/components/picture-wizard/build_cap147.py)
 
 - [菜单与偏好](../src/components/native-menu/native_menu.c#L197)由 `apply_lut` 和 `queue_lut` 在后台应用开关，并保存至 `/opt/usr/.nx500-pw-lut`。[Fn 与画面向导绑定](../src/components/picture-wizard/pw_labels.c)复用原厂描述表，[预览生成脚本](../src/tools/lut/render_icons.py)依照 [档位清单](../src/components/picture-wizard/lut_manifest.json)生成资源。
 - [A7 P7 构建](../src/components/picture-wizard/build_cap147.py)将 [十一张原生表](../src/components/picture-wizard/lut_payload.c)随 P7 镜像装载。A9 在提交前核对驻留指令和表内容。[A9 驻留验证](../src/components/picture-wizard/pw_rom150.c)

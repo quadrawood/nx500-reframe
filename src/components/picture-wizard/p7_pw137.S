@@ -57,23 +57,21 @@ nx500_pw_profile:
 
 .section .pw_get,"ax",%progbits
 /* Only the nine calls in the OEM PW parameter dispatch use this adapter.
- * On this thread, set the neutral color parameters for the two replaced
- * styles. The saved PW values and other CBackend users still use stock_get. */
+ * The replacement LUT uses the Standard style and neutral auxiliary slot.
+ * RGB gains and all four sliders still come from the selected native preset. */
 .global nx500_pw_get
 nx500_pw_get:
     ldr ip, [sp]
     cmp ip, #0
     beq stock_get
-#ifdef NX500_PW_NEUTRAL_RGB
-    /* This adapter's nine pinned callers use slots 0xda through 0xe2.
-     * Samsung stores unity RGB gain as 100, and the four sliders as 10. */
-    sub r0, r0, #0xda
-    adr ip, .Lneutral_profile
-    ldrb r0, [ip, r0]
-    bx lr
-.Lneutral_profile:
-    .byte 1,0,100,100,100,10,10,10,10
-.balign 4
+#ifdef NX500_PW_NATIVE_SLIDERS
+    cmp r0, #0xda
+    moveq r0, #1
+    bxeq lr
+    cmp r0, #0xdb
+    moveq r0, #0
+    bxeq lr
+    b stock_get
 #else
     cmp r0, #0xda
     moveq r0, #1

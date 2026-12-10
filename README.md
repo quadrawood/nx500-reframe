@@ -2,7 +2,11 @@
 
 NX500 Reframe 是基于三星 NX500 原厂 1.12 的固件修改项目。实时 LUT、YuNet 人脸与人眼对焦、双频无线相簿直接写入固件，从机身原生菜单使用。按键、菜单切换和返回取景沿用原厂路径，日常操作保持原厂的响应体验，开关机速度与原厂一致。固件还提供 2.5K 录像、无镜头释放和静音快门。
 
-**V1.57 已发布**。[下载固件](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.57) · [刷机步骤](#下载与使用) · [配置管理](#保存与读取原厂设置)
+**V1.58 已发布**。[下载固件](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.58) · [刷机步骤](#下载与使用) · [配置管理](#保存与读取原厂设置)
+
+### V1.58 更新内容
+
+- **画面向导**修复开启 LUT 后界面上方的调整项失效的问题。红、绿、蓝增益、色相、饱和度、锐度及对比度会应用当前档位已保存的数值。此前保存过非默认值的档位，升级后会开始应用这些值。[画面向导说明](docs/picture-wizard-lut.md)
 
 ### V1.57 更新内容
 
@@ -56,7 +60,7 @@ NX500 Reframe 是基于三星 NX500 原厂 1.12 的固件修改项目。实时 L
 
 ## 下载与使用
 
-1. 从 [V1.57 GitHub Release](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.57) 下载 `NX500-Reframe-V1.57-CN.zip`。
+1. 从 [V1.58 GitHub Release](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.58) 下载 `NX500-Reframe-V1.58-CN.zip`。
 2. 解压后，只将 `nx500.bin` 放到 SD 卡根目录。使用电量充足的 NX500，进入机身固件更新流程并等待完成。
 3. 更新完成后从卡上移走 `nx500.bin`，再正常重启检查取景、菜单、LUT 和拍摄。
 
@@ -85,7 +89,7 @@ NX500 Reframe 是基于三星 NX500 原厂 1.12 的固件修改项目。实时 L
 | 原厂设置备份 | 设置 → 配置管理，保存到 SD 卡或读取后重启 | [配置管理](docs/settings-backup.md) |
 | 快启后的原生菜单 | MENU 与快启保存页同步 | [原生菜单与快启](docs/native-menu-fast-start.md) |
 
-[`src/` 构建说明](src/README.md)给出从三星原厂 1.12 复现 V1.57 整包的命令，也支持修改源码、重编 ARM 组件并生成候选固件。[源码和开发工具](src/) · [许可](LICENSE) · [第三方资源来源](NOTICE.md)
+[`src/` 构建说明](src/README.md)给出从三星原厂 1.12 复现 V1.58 整包的命令，也支持修改源码、重编 ARM 组件并生成候选固件。[源码和开发工具](src/) · [许可](LICENSE) · [第三方资源来源](NOTICE.md)
 
 ## 添加新功能的实现方式
 
