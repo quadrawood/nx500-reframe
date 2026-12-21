@@ -12,7 +12,8 @@ NX500 Reframe 是基于三星 NX500 原厂 1.12 的固件修改项目。实时 L
 - **鸟类和动物支持头部优先。** 拍照取景时先找主体，再在框内找头。头部不可靠时保留有效主体框。大小框同时显示时只有一个主对焦目标，测光和镜头合焦仍由原厂链路完成。
 - **Wi-Fi 联网校时（ZoneTime 修订版）。** 修复联网后机身显示时间与所选时区不符的问题。连接可上网的 Wi-Fi 后，系统核对两个不同地址的授时结果，按机身所选的 31 档时区之一换算时间。夏令时开关由用户设置，开启后加一小时。读取不到有效设置时跳过写入，校时失败会自动重试。
 
-[联网校时源码](src/components/zone-time/) · [主体识别拍摄指南、实现与数据](docs/subject-recognition.md) · 
+[联网校时源码](src/components/zone-time/) · [主体识别拍摄指南、实现与数据](docs/subject-recognition.md) 
+
 
 [V1.58 新增功能与修复说明](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.58) · [原厂设置保存与读取](https://github.com/quadrawood/nx500-reframe/blob/v1.58/docs/settings-backup.md)
 
