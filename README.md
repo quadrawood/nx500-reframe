@@ -14,8 +14,6 @@ NX500 Reframe 是基于三星 NX500 原厂 1.12 的固件修改项目。实时 L
 
 [联网校时源码](src/components/zone-time/) · [主体识别拍摄指南、实现与数据](docs/subject-recognition.md) · 
 
-本版已有离线回放与镜像回读记录。真机刷写、合焦率、联网校时仍待确认。
-
 [V1.58 新增功能与修复说明](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.58) · [原厂设置保存与读取](https://github.com/quadrawood/nx500-reframe/blob/v1.58/docs/settings-backup.md)
 
 ## 实机演示
