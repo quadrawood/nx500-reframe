@@ -98,3 +98,16 @@ static float luma_align(const struct pattern *p,const uint8_t *frame,int vx,int 
     return q;
 }
 
+/* Only after the normal pass has failed. Search at most 17x17 positions,
+ * then refine locally. A second independent detail patch is mandatory. */
+static inline int luma_wide_pair(const struct pattern *face,const struct pattern *detail,
+        const uint8_t *image,int dx,int dy,int reach,int *x,int *y,int *ex,int *ey)
+{
+    if (face->energy<T_N*T_N*12 || detail->energy<T_N*T_N*12) return 0;
+    if (luma_align(face,image,dx,dy,reach,x,y)<.91f) return 0;
+    int vx=*x-face->x,vy=*y-face->y;
+    if (abs(vx-dx)>reach || abs(vy-dy)>reach ||
+        luma_align(detail,image,vx,vy,3,ex,ey)<.90f) return 0;
+    return abs(*ex-detail->x-vx)<=2 && abs(*ey-detail->y-vy)<=2;
+}
+

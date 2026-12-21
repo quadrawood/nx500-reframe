@@ -1,4 +1,4 @@
-"""Rebuild the clean 0.4.1 eye library using an NX500 1.12 library directory."""
+"""Rebuild the V1.70 subject recognition library using an NX500 1.12 library directory."""
 
 import argparse
 import os
@@ -31,6 +31,11 @@ def build(zig, stock_libs, compiler_rt, output, loader):
         *(f"-Dportrait_{name}=portrait64_{name}" for name in MODEL_FUNCTIONS),
     ]
     inputs = (
+        ("bird", ROOT/"bird/bird.c", []),
+        ("animal", ROOT/"bird/bird.c", ["-DANIMAL"]),
+        ("birdhead", ROOT/"bird/bird.c", ["-DHEAD"]),
+        ("animalhead", ROOT/"bird/bird.c", ["-DHEAD","-DANIMAL"]),
+        ("worker", ROOT/"bird/worker.c", []),
         ("attach", ROOT / "portrait_attach.c", []),
         ("eye-af", EYE / "eye-af.c", [*eye, "-DNXL_PORTRAIT_FACE", *features, "-I", NATIVE, "-I", EYE]),
         ("eye32", EYE / "eye_yunet.c", eye),
@@ -48,7 +53,9 @@ def build(zig, stock_libs, compiler_rt, output, loader):
         for name, source, options in inputs:
             target = Path(directory) / (name + ".o")
             subprocess.run([zig, "cc", "-O3", "-Wall", "-Wextra", "-Werror", "-target", "arm-linux-gnueabi.2.13",
-                            "-mcpu=cortex_a9", "-fPIC", "-c", *options, source, "-o", target],
+                            *(["-mcpu=cortex_a9+neon+vfp2+vfp3", "-mfloat-abi=softfp", "-mfpu=neon",
+                               "-Xclang", "-target-feature", "-Xclang", "+vfp2"]
+                              if name in ("face96", "eye32", "eye64", "bird", "worker", "animal", "birdhead", "animalhead") else ["-mcpu=cortex_a9"]), "-fPIC", "-c", *options, source, "-o", target],
                            env=env, check=True, timeout=60)
             objects.append(target)
         libs = [stock_libs / name for name in ("libc.so.6", "libdl.so.2", "librt.so.1", "libm.so.6")]

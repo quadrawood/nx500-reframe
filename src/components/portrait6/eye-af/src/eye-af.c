@@ -10,6 +10,7 @@
 
 #include "eye_policy.h"
 #include "../../focus_mode.h"
+#include "../../yn_note.h"
 #if defined(NXL_EYE_YUNET)
 #include "eye_yunet.h"
 #ifdef NXL_PORTRAIT_EYES
@@ -63,6 +64,11 @@ typedef int (*ui_get_fn)(int);
 bool portrait_enabled(void);
 bool portrait_eye_enabled(void);
 int portrait_mode(void);
+int bird_frame(const uint8_t *,struct eye_box *,int,int,struct eye_box *);
+void bird_invalidate(void);
+void nxl_sample_direction(int);
+extern _Thread_local int nxl_movie;
+int nxl_face_bridge_used(void);
 bool nxl_portrait_submitted(void);
 void portrait_progress(const char *);
 static face_fn stock_face;
@@ -114,7 +120,7 @@ static unsigned private_frames, discarded_publications;
 #ifdef NXL_PORTRAIT_EYES
 static struct portrait_side portrait_eye = {.selected=-1,.pending=-1};
 static bool portrait_was_single;
-static unsigned eye64_calls, eye64_deferrals, same_face_holds, short_face_returns, eye_side_changes;
+static unsigned eye64_calls, eye64_deferrals, same_face_holds, short_face_returns;
 #ifdef NXL_PORTRAIT_STABILIZE
 static struct portrait_box_filter eye_box_filter;
 #endif
@@ -278,7 +284,7 @@ static void report(const char *state, uint64_t now)
         " multi_face_frames=%u multi_eye_frames=%u main_changes=%u reduced_entries=%u reduced_exits=%u"
         " roi_jitter_frames=%u"
 #ifdef NXL_PORTRAIT_EYES
-        " eye64_calls=%u eye64_deferrals=%u same_face_holds=%u short_face_returns=%u eye_side_changes=%u"
+        " eye64_calls=%u eye64_deferrals=%u same_face_holds=%u short_face_returns=%u"
         " fdscan_samples=%u fdscan_wall_p50_ms=%u fdscan_wall_p95_ms=%u fdscan_wall_peak_us=%u fdscan_over_30ms=%u"
         " fdscan_cpu_samples=%u fdscan_cpu_p95_ms=%u"
 #endif
@@ -307,7 +313,7 @@ static void report(const char *state, uint64_t now)
         multi_face_frames, multi_eye_frames, main_changes, reduced_entries, reduced_exits,
         roi_jitter_frames,
 #ifdef NXL_PORTRAIT_EYES
-        eye64_calls, eye64_deferrals, same_face_holds, short_face_returns, eye_side_changes,
+        eye64_calls, eye64_deferrals, same_face_holds, short_face_returns,
         search.samples, search.wall_p50_ms, search.wall_p95_ms, search.wall_peak_us, search.over_30ms,
         search.cpu_samples, search.cpu_p95_ms,
 #endif
@@ -460,7 +466,7 @@ struct publication_note {
 };
 
 static void select_eye(void *instance, unsigned char *published, unsigned char *data,
-                       unsigned char *image, int width, int height, bool active, int rc,
+                       unsigned char *image, int width, int height, bool active, int mode, int rc,
                        enum previous_box history, const struct eye_box previous[2],
                        struct publication_note *note)
 {
@@ -522,6 +528,25 @@ static void select_eye(void *instance, unsigned char *published, unsigned char *
     size_t face_offset = main_face * FD_FACE_STRIDE;
     struct eye_box face;
     memcpy(&face, data + face_offset, sizeof(face));
+    /* The 64x64 landmark model still starts at 32px. Below that size,
+     * use only a previously measured single eye, never resample or extend. */
+    if(nxl_movie==0 && faces==1 && main_face==0 && track.valid && track.published_eye &&
+       history==FACE_RESTORED && !pending.from_gap && now<track.expires &&
+       eye_box_in_frame(face,width,height) && face.w>=29 && face.h>=29 &&
+       (face.w<32 || face.h<32) && face.w<=48 && face.h<=48 &&
+       eye_same_face(track.last_face,face)){
+        struct eye_box match,held;
+        unsigned seq=read_value(data,FD_FRAME);
+        if(portrait_gap_match(&eye_gap,image,seq,now,&match,&held) &&
+           eye_same_face(match,face) && eye_in_face(held,face)){
+            pending.result=published;pending.next_frame=seq+1;pending.face_offset=0;
+            pending.original=face;pending.published=held;pending.from_gap=false;
+            memcpy(data,&held,sizeof held);
+            note->observed_at=now;
+            yn_note.small_hold=1;
+            return;
+        }
+    }
     if (!eye_box_in_frame(face, width, height) || face.w < 32 || face.h < 32 ||
         face.w > 160 || face.h > 160) {
         gap.owner = NULL;
@@ -592,6 +617,15 @@ static void select_eye(void *instance, unsigned char *published, unsigned char *
 #ifdef NXL_PORTRAIT_EYES
     if (refine)
         due = now >= track.next_sample;
+    /* Only refresh early on a real single-face displacement. No extra call
+     * on an FD search frame or after a slow measurement. */
+    if (nxl_movie!=1 && refine && faces==1 && same_position && track.valid && !track.reduced_rate &&
+        !track.rate_streak && !track.retry_pending && track.last_probe &&
+        now>=track.last_probe+150000000ULL && now<track.next_sample &&
+        now<track.expires && previous_frame && now>previous_frame &&
+        now-previous_frame<=100000000ULL &&
+        (eye_abs(face.x-track.face.x)>face.w/3 || eye_abs(face.y-track.face.y)>face.h/3))
+        due=true;
     if (note->searched && (due || retry)) {
         eye64_deferrals += refine;
         due = retry = false;
@@ -615,13 +649,12 @@ static void select_eye(void *instance, unsigned char *published, unsigned char *
         struct eye_point points[2];
 #ifdef NXL_EYE_YUNET
 #ifdef NXL_PORTRAIT_EYES
-        float advantage = 0;
         bool measured;
 #ifdef NXL_PORTRAIT_RECALL_TIMING
         struct portrait_clock eye_start = nxl_portrait_clock();
 #endif
         if (refine) {
-            measured = portrait_refine_eyes(image, face, points, &advantage);
+            measured = portrait_refine_eyes(image, face, points, NULL);
             eye64_calls++;
         } else {
             measured = eye_yunet_landmarks(image, width, height, face, angle, points);
@@ -669,19 +702,12 @@ static void select_eye(void *instance, unsigned char *published, unsigned char *
 #endif
 #ifdef NXL_EYE_POINT_BACKEND
 #ifdef NXL_PORTRAIT_EYES
-        bool found;
-        if (refine) {
-            int selected = portrait_side_update(&portrait_eye, face, points, advantage, now);
-            struct eye_box preferred;
-            found = measured && selected >= 0 &&
-                    eye_box_at_point(face, points[selected].x, points[selected].y, &preferred);
-            if (found) {
-                eye_side_changes += track.valid && track.side != (unsigned)selected;
-                eye_confirm(&track, face, preferred, (unsigned)selected, now);
-            }
-        } else {
-            found = measured && eye_choose_points(&track, face, points, now);
-        }
+        const unsigned selected = focus_eye_landmark(mode);
+        struct eye_box preferred;
+        const bool found = measured && points[selected].valid &&
+            eye_box_at_point(face, points[selected].x, points[selected].y, &preferred);
+        if (found)
+            eye_confirm(&track, face, preferred, selected, now);
 #else
         bool found = measured && eye_choose_points(&track, face, points, now);
 #endif
@@ -808,10 +834,42 @@ static bool selection_enabled(const unsigned char *public_result)
 /* Emit the full LIBIF_FD_INFO layout used by the OEM detector, including its
  * per-record active byte. Keep attributes only for spatially matched rows.
  * Select and meter the actual output. */
-static bool publish_yunet_faces(struct fd_work_owner *owner, unsigned char *image)
+/* Use the OEM secondary rectangle only after metering/selection. Strip
+ * our pair on the private copy before the native tracker sees another frame. */
+static struct {
+ unsigned char *owner;
+ struct eye_box parent,focus;
+ int head;
+} auxiliary;
+static void remove_auxiliary(unsigned char *data,unsigned char *owner){
+ if(auxiliary.owner==owner && read_value(data,FD_MAIN)==0 && read_value(data,FD_COUNT)==2 &&
+    !memcmp(data,&auxiliary.focus,sizeof auxiliary.focus) &&
+    !memcmp(data+FD_FACE_STRIDE,&auxiliary.parent,sizeof auxiliary.parent)){
+  const unsigned one=1;
+  if(auxiliary.head)memcpy(data,&auxiliary.parent,sizeof auxiliary.parent);
+  memset(data+FD_FACE_STRIDE,0,FD_FACE_STRIDE);
+  memcpy(data+FD_COUNT,&one,sizeof one);
+ }
+ auxiliary.owner=NULL;
+}
+static void add_auxiliary(unsigned char *data,unsigned char *owner,struct eye_box parent,int head){
+ if(!eye_box_in_frame(parent,FD_WIDTH,FD_HEIGHT)||!data[FD_VALID]||
+    read_value(data,FD_COUNT)!=1||read_value(data,FD_MAIN)!=0||!data[FD_SLOT_VALID])return;
+ struct eye_box focus;
+ memcpy(&focus,data,sizeof focus);
+ if(!eye_box_in_frame(focus,FD_WIDTH,FD_HEIGHT)||focus.w*focus.h>=parent.w*parent.h)return;
+ int x=focus.x+focus.w/2-parent.x,y=focus.y+focus.h/2-parent.y;
+ if(x<0||y<0||x>=parent.w||y>=parent.h)return;
+ auxiliary.parent=parent;auxiliary.focus=focus;auxiliary.head=head;auxiliary.owner=owner;
+ const unsigned two=2,valid=1;
+ memcpy(data+FD_FACE_STRIDE,&parent,sizeof parent);
+ memcpy(data+FD_FACE_STRIDE+FD_SLOT_VALID,&valid,sizeof valid);
+ memcpy(data+FD_COUNT,&two,sizeof two);
+}
+static bool publish_yunet_faces(struct fd_work_owner *owner, unsigned char *image, bool bird, bool reset, int mode, struct eye_box *parent)
 {
     struct eye_box candidates[FD_FACE_LIMIT];
-    const int count = nxl_portrait_face_boxes(candidates);
+    const int count = bird ? bird_frame(image,candidates,reset,mode,parent) : nxl_portrait_face_boxes(candidates);
     if (count < 0)
         return false;
 
@@ -829,6 +887,23 @@ static bool publish_yunet_faces(struct fd_work_owner *owner, unsigned char *imag
         if (old_count || data[FD_VALID])
             memset(data, 0, FD_RESULT_BYTES);
         return false;
+    }
+    /* A detector score reorder alone should not change the main face.
+     * Require one unambiguous same-face match in the current frame. */
+    if (count_word>1 && old_main<old_count && old_main<count_word) {
+        const unsigned off=old_main*FD_FACE_STRIDE;
+        struct eye_box prior;
+        memcpy(&prior,data+off,sizeof prior);
+        if (data[off+FD_SLOT_VALID] && eye_box_in_frame(prior,FD_WIDTH,FD_HEIGHT)) {
+            unsigned hits=0, at=0;
+            for (unsigned i=0;i<count_word;++i)
+                if (eye_same_face(prior,candidates[i])) { ++hits; at=i; }
+            if (hits==1 && at!=old_main) {
+                struct eye_box tmp=candidates[at];
+                candidates[at]=candidates[old_main];
+                candidates[old_main]=tmp;
+            }
+        }
     }
     unsigned matched = 0;
     for (int i = 0; i < count; ++i) {
@@ -883,6 +958,60 @@ static void forget_publication(void)
     end_eye_run(false);
 }
 
+void yn_animal_scope(const uint8_t *);
+void bird_dispatch(int);
+unsigned yn_local_calls(void);
+/* No creation in the camera process. A diagnostic card provides a bounded
+ * temporary sink. On the normal path probe file availability once per second. */
+static int yn_sink(uint64_t now,int *extended){
+ static uint64_t retry;
+ static unsigned rows;
+ if(!now||now<retry||rows>=12000)return -1;
+ int flags=O_WRONLY|O_APPEND|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC;
+ int fd=open("/tmp/yn169b2.csv",flags);
+ *extended=fd>=0;
+ if(fd<0)fd=open("/tmp/yn169.csv",flags);
+ if(fd<0)retry=now+1000000000ULL;
+ else rows++;
+ return fd;
+}
+static void yn_line(int fd,const int *v,unsigned count){
+ char line[768],*at=line;
+ if(count>sizeof(line)/12)return;
+ for(unsigned i=0;i<count;i++){
+  unsigned n=(unsigned)v[i];char tmp[10];int k=0;
+  if(v[i]<0){*at++='-';n=0u-n;}
+  do{tmp[k++]=(char)('0'+n%10);n/=10;}while(n);
+  while(k)*at++=tmp[--k];
+  *at++=i+1==count?'\n':',';
+ }
+ (void)write(fd,line,(size_t)(at-line));close(fd);
+}
+/* R3: independent, low-rate evidence from inside the camera process.
+ * A readable marker enables an application-owned tmp file. */
+static void af_sample(int mode,int active,int width,int height,unsigned faces,
+                      int face_out,int eye_out,int gap)
+{
+    static uint64_t next;
+    static unsigned rows;
+    uint64_t t=clock_ns();
+    if (!t || t<next || rows>=3600) return;
+    next=t+1000000000ULL;
+    int marker=open("/tmp/yn166.on",O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    if (marker<0) return;
+    close(marker);
+    int fd=open("/tmp/yn166.csv",O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0644);
+    if(fd<0)return;
+    char line[192];
+    int n=snprintf(line,sizeof line,"%llu,%d,%d,%d,%d,%d,%u,%d,%d,%d,%u,%u,%u,%u,%u\n",
+        (unsigned long long)(t/1000),mode,nxl_movie,active,width,height,faces,face_out,eye_out,gap,
+        detect_calls,eye_frames,eye_gap_holds,portrait_face_trace[TRACE_SEARCHES],private_frames);
+    if(n>0 && (unsigned)n<sizeof line && write(fd,line,(size_t)n)==n) {
+        ++rows;
+        next=t+100000000ULL;
+    }
+    close(fd);
+}
 int portrait_run(void *instance, unsigned char *image, int width, int height, int tracking, int orientation)
 {
 
@@ -896,8 +1025,16 @@ int portrait_run(void *instance, unsigned char *image, int width, int height, in
         return stock_face(instance, image, width, height, tracking, orientation);
     }
     const int mode = portrait_mode();
+    uint64_t yn_start=mode?clock_ns():0;
+    yn_note=(struct yn_job_note){.kind=-1,.dir=-1};
     bool active = mode != focus_stock && image && width == FD_WIDTH && height == FD_HEIGHT &&
                   normal_face_af() && selection_enabled(published);
+    bool bird = focus_is_wildlife(mode);
+    if (bird) {
+        active = active && nxl_movie==0 && ui_get(0x27a)!=6;
+        if(!active) bird_invalidate();
+    }
+    nxl_sample_direction(active && nxl_movie==0);
     static int prior_mode;
     static void *prior_owner;
     const bool changed = prior_mode != mode || prior_owner != instance;
@@ -916,7 +1053,8 @@ int portrait_run(void *instance, unsigned char *image, int width, int height, in
 #ifdef NXL_PORTRAIT_FACE_RECALL
     if (!active || changed) nxl_portrait_clear_recovery();
 #endif
-    if (!active && !pending.result) {
+    if (!active) af_sample(mode,0,width,height,0,0,0,0);
+    if (!active && !pending.result && !auxiliary.owner) {
         gap.owner = NULL;
         lose_eye(GATE, false);
         end_eye_run(false);
@@ -934,6 +1072,7 @@ int portrait_run(void *instance, unsigned char *image, int width, int height, in
     struct eye_box last_eyed_face = pending.original;
     size_t last_eyed_slot = pending.face_offset;
 #endif
+    remove_auxiliary(work,published);
     enum previous_box history = restore_previous(published, work);
     if (changed)
         forget_publication();
@@ -943,12 +1082,20 @@ int portrait_run(void *instance, unsigned char *image, int width, int height, in
         eye_rectangles(work, previous);
 #endif
 #ifdef NXL_PORTRAIT_FACE
-    if (active)
+    if (active && !bird)
         nxl_portrait_begin(image, mode == focus_yunet_face);
 #endif
+    if(active && bird)yn_animal_scope(image);
+    uint64_t before_native=active?clock_ns():0;
     int rc = stock_face(&owner, image, width, height, tracking, orientation);
+    uint64_t after_native=active?clock_ns():0;
+    if(active && bird)yn_animal_scope(NULL);
+    unsigned native_count=read_value(work,FD_COUNT),ni=read_value(work,FD_MAIN);
+    struct eye_box raw={0};
+    if(rc>=0 && work[FD_VALID] && valid_main_face(native_count,ni))
+        memcpy(&raw,work+ni*FD_FACE_STRIDE,sizeof raw);
 #ifdef NXL_PORTRAIT_FACE
-    if (active)
+    if (active && !bird)
         nxl_portrait_end();
 #endif
     if (!same_frame(instance, published, frame)) {
@@ -960,16 +1107,17 @@ int portrait_run(void *instance, unsigned char *image, int width, int height, in
         return rc;
     }
 
+    struct eye_box parent={0};
     bool face_published = false;
-    if (active && mode == focus_yunet_face && portrait_mode() == mode && normal_face_af() &&
+    if (active && (bird || mode == focus_yunet_face) && portrait_mode() == mode && normal_face_af() &&
         selection_enabled(published) && rc >= 0)
-        face_published = publish_yunet_faces(&owner, image);
+        face_published = publish_yunet_faces(&owner, image, bird, changed,mode,&parent);
 
     struct publication_note note = {0};
 #ifdef NXL_PORTRAIT_EYES
     note.searched = active && nxl_portrait_searched();
 #endif
-    const bool active_now = active && mode == focus_yunet_eye && portrait_enabled() &&
+    const bool active_now = active && focus_is_eye(mode) && portrait_enabled() &&
                             portrait_eye_enabled() && selection_enabled(published);
 #ifdef NXL_PORTRAIT_EYE_GAP
     const bool raw_no_face = active_now && rc >= 0 && read_value(work, FD_COUNT) == 0;
@@ -981,8 +1129,10 @@ int portrait_run(void *instance, unsigned char *image, int width, int height, in
     }
     if (!bridged)
 #endif
-        select_eye(instance, published, work, image, width, height, active_now, rc, history, previous, &note);
-    if (!same_frame(instance, published, frame)) {
+        select_eye(instance, published, work, image, width, height, active_now, mode, rc, history, previous, &note);
+    if (!same_frame(instance, published, frame) ||
+        (active && (portrait_mode()!=mode || (bird && (!normal_face_af() || !selection_enabled(published)))))) {
+        if(bird)bird_dispatch(0);
         discarded_publications++;
         forget_publication();
 #ifdef NXL_PORTRAIT_RECALL_TIMING
@@ -1020,13 +1170,19 @@ int portrait_run(void *instance, unsigned char *image, int width, int height, in
 #ifdef NXL_PORTRAIT_EYE_GAP
     if (pending.result && faces == 1) {
         if (bridged) eye_gap_holds++;
-        else if (meter_luma && meter_chroma)
+        else if (!yn_note.small_hold && meter_luma && meter_chroma)
             portrait_gap_remember(&eye_gap, image, pending.original, pending.published, frame, note.observed_at);
     } else {
         eye_gap.observed_at = 0;
     }
 #endif
 
+    if(active && nxl_movie==0 && faces==1 && main_face==0 && portrait_mode()==mode){
+        if(bird && face_published && parent.w)
+            add_auxiliary(work,published,parent,1);
+        else if(active_now && pending.result)
+            add_auxiliary(work,published,pending.original,0);
+    }
     /* Keep producer history full-face. Copy only the stock-owned payload,
      * tracking counter and Y/Cb/Cr. Mode flags and the producer's sequence
      * are independently owned. The public primary changes only to its final
@@ -1044,7 +1200,34 @@ int portrait_run(void *instance, unsigned char *image, int width, int height, in
         memcpy(published + primary, work + primary, sizeof(struct eye_box));
     __atomic_thread_fence(__ATOMIC_RELEASE);
     private_frames++;
-    if (active && (nxl_portrait_submitted() || face_published))
+    uint64_t published_at=active?clock_ns():0;
+    int extended=0;
+    int sink=active?yn_sink(yn_start,&extended):-1;
+    if(sink>=0){
+        struct eye_box final={0},outer={0};
+        int visible=rc>=0 && work[FD_VALID] && valid_main_face(faces,main_face);
+        if(visible)memcpy(&final,work+primary,sizeof final);
+        if(visible && pending.result)outer=pending.original;
+        else if(visible && bird)outer=parent;
+        uint64_t end=published_at;
+        const int values[]={
+          (int)(yn_start/1000000ULL),mode,(int)frame,tracking,
+          (int)((after_native-before_native)/1000),(int)((end-yn_start)/1000),
+          (int)native_count,raw.x,raw.y,raw.w,raw.h,
+          bird?-1:(int)yn_local_calls(),bird?-1:nxl_portrait_searched(),bird?-1:nxl_portrait_submitted(),
+          (int)portrait_face_trace[TRACE_SEARCHES],note.eye_measured,
+          mode==focus_yunet_face?nxl_face_bridge_used():bridged,(int)faces,
+          final.x,final.y,final.w,final.h,outer.w>0,outer.x,outer.y,outer.w,outer.h,
+          yn_note.kind,yn_note.dir,yn_note.elapsed,yn_note.head_ms,yn_note.age,yn_note.n,
+          yn_note.score,yn_note.head_score,yn_note.accepted,yn_note.queued-1,yn_note.predicted,yn_note.wide,yn_note.quiet,
+          yn_note.rescue, yn_note.reject, yn_note.result_id, yn_note.next_id, yn_note.wake_ms, yn_note.run_ms, yn_note.done_ms, yn_note.still_ms, yn_note.skip_full, yn_note.skip_local, yn_note.small_hold, yn_note.ref_x, yn_note.ref_y, yn_note.ref_w, yn_note.ref_h, yn_note.det_x, yn_note.det_y, yn_note.det_w, yn_note.det_h, yn_note.texture
+        };
+        _Static_assert(sizeof values/sizeof *values==60,"tracking schema");
+        yn_line(sink,values,extended?sizeof values/sizeof *values:40);
+    }
+    if (active) af_sample(mode,1,width,height,faces,face_published,pending.result!=NULL,
+        mode==focus_yunet_face ? nxl_face_bridge_used() : bridged);
+    if (active && ((!bird && nxl_portrait_submitted()) || face_published))
         portrait_progress("YUNET_FACE_USED");
     if (pending.result) {
         portrait_progress("ACTIVE");
@@ -1090,5 +1273,8 @@ int portrait_run(void *instance, unsigned char *image, int width, int height, in
     if (note.observed_at && note.observed_at >= next_report)
         report(eye_frames ? "ACTIVE" : "FACE_ONLY", note.observed_at);
 #endif
+    /* Releasing the semaphore can immediately preempt this single-core
+     * producer. Publish all AF data and diagnostics before waking it. */
+    if(active && bird)bird_dispatch(portrait_mode()==mode?mode:0);
     return rc;
 }

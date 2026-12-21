@@ -16,15 +16,20 @@ static const char config_title[]="配置管理";
 static const char gallery_title[]="无线相簿";
 static const char return_label[]="返回";
 static const char gallery_open[]="打开无线相簿";
-static const char eye_title[]="人脸与人眼对焦";
+static const char eye_title[]="主体识别对焦";
 #include "focus_mode.h"
-static const int choice_mode[]={focus_stock,focus_yunet_face,focus_yunet_eye};
+static const int choice_mode[]={focus_stock,focus_yunet_face,focus_yunet_left_eye,focus_yunet_right_eye,focus_yunet_bird,focus_bird_head,focus_animal,focus_animal_head};
 static const char *const eye_action[focus_mode_count]={
     [focus_stock]="原厂人脸",
-    [focus_yunet_face]="YuNet 人脸",
-    [focus_yunet_eye]="YuNet 人脸 + 人眼"
+    [focus_yunet_face]="新人脸",
+    [focus_yunet_left_eye]="左眼",
+    [focus_yunet_right_eye]="右眼",
+    [focus_yunet_bird]="鸟类",
+    [focus_bird_head]="鸟头",
+    [focus_animal]="动物",
+    [focus_animal_head]="动物头"
 };
-static const int selected_index[]={0,2,1};
+static const int selected_index[]={0,2,1,4,5,6,7,3};
 #include "menu128_contract.h"
 #include "eye_preference.h"
 
@@ -174,39 +179,40 @@ static void *open_gallery(void *opaque)
 static void *apply_eye(void *opaque)
 {
     struct extension *layout=opaque;
-    int mode=__atomic_load_n(&layout->mode,__ATOMIC_ACQUIRE);
-    if (layout->request>=0 && layout->request!=mode) {
-        mode=layout->request;
+    int previous=__atomic_load_n(&layout->mode,__ATOMIC_ACQUIRE);
+    int mode=layout->request>=0 ? layout->request : previous;
+    if (mode!=focus_stock && !layout->set_eye)
+        layout->set_eye=open_portrait();
+    if (mode!=focus_stock && !layout->set_eye)
+        goto done;
+
+    eye_trace[1]=eye_set_entered;
+    if (layout->set_eye && !layout->set_eye(mode)) {
+        eye_trace[1]=eye_set_rejected;
+        goto done;
+    }
+    if (mode!=previous) {
         eye_preference_result=record_preference(mode);
         if (!eye_preference_result) {
+            if (layout->set_eye)
+                layout->set_eye(previous);
             eye_trace[1]=eye_preference_failed;
-            __atomic_store_n(&layout->eye_busy,0,__ATOMIC_RELEASE);
-            return 0;
+            goto done;
         }
         struct row *row=&((struct row *)layout->base)[27];
         __atomic_store_n(&row->children,(word)layout->eye[selected_index[mode]],__ATOMIC_RELEASE);
         __atomic_store_n(&layout->mode,mode,__ATOMIC_RELEASE);
     }
-    if (mode!=focus_stock && !layout->set_eye)
-        layout->set_eye=open_portrait();
-    if (layout->set_eye) {
-        eye_trace[1]=eye_set_entered;
-        if (layout->set_eye(mode)) {
-            eye_trace[1]=mode!=focus_stock?eye_enabled:eye_disabled;
-        } else {
-            eye_trace[1]=eye_set_rejected;
-        }
-    } else if (mode==focus_stock) {
-        eye_trace[1]=eye_disabled;
-    }
+    eye_trace[1]=mode!=focus_stock ? eye_enabled : eye_disabled;
+done:
     __atomic_store_n(&layout->eye_busy,0,__ATOMIC_RELEASE);
     return 0;
 }
 
-static void queue_eye(struct extension *layout,int request)
+static int queue_eye(struct extension *layout,int request)
 {
     if (__atomic_exchange_n(&layout->eye_busy,1,__ATOMIC_ACQUIRE))
-        return;
+        return 0;
     layout->request=request;
     eye_trace[1]=eye_confirmed;
     int (*create)(word *,const void *,void *(*)(void *),void *)=(void *)0xacb14;
@@ -214,11 +220,14 @@ static void queue_eye(struct extension *layout,int request)
     word thread;
     if (create(&thread,0,apply_eye,layout)==0) {
         detach(thread);
-    } else {
-        eye_trace[1]=eye_thread_failed;
-        __atomic_store_n(&layout->eye_busy,0,__ATOMIC_RELEASE);
+        return 1;
     }
+    eye_trace[1]=eye_thread_failed;
+    __atomic_store_n(&layout->eye_busy,0,__ATOMIC_RELEASE);
+    return 0;
 }
+
+#include "fn_subject_menu.h"
 
 #if NX500_CAP_ASYNC
 static const char lut_pref[]="/opt/usr/.nx500-pw-lut";
@@ -299,8 +308,9 @@ static void commit(word key, int value, void *opaque)
         if (layout==published) {
             if ((unsigned)value<=1)
                 queue_silent(layout,value);
-            else if (value==silent_restore)
+            else if (value==silent_restore) {
                 request_silent_restore(layout);
+            }
         }
         return;
     }
@@ -371,7 +381,7 @@ __attribute__((visibility("default"))) int nx500_install_native_rows(void)
         for (struct row *row=first; row<last; ++row) {
             if (row->children!=layout)
                 continue;
-            if (row->count!=24 && (row->count<28 || row->count>30))
+            if (row->count!=24 && (row->count<28 || row->count>target_count))
                 return 1;
             ++matches;
         }
@@ -448,6 +458,7 @@ __attribute__((visibility("default"))) int nx500_install_native_rows(void)
     layout->silent_last_check=0;
     layout->silent_preferred=(word)saved_silent();
     published=layout;
+    fn_install();
     for (struct row *row=first; row<last; ++row) {
         if (row->count==26 && row->children==old) {
             row->children=(word)layout;

@@ -38,8 +38,11 @@ static inline bool portrait_gap_match(const struct portrait_gap *gap, const uint
         return false;
 
     int fx, fy, ex, ey;
-    if (luma_align(&gap->face_pixels, image, 0, 0, 9, &fx, &fy) < .88f)
-        return false;
+    if (luma_align(&gap->face_pixels, image, 0, 0, 9, &fx, &fy) < .88f) {
+        if (distance!=1 || gap->face.w<40 || gap->face.h<40 ||
+            !luma_wide_pair(&gap->face_pixels,&gap->eye_pixels,image,0,0,
+                            gap->face.w>=54 ? 24 : 18,&fx,&fy,&ex,&ey)) return false;
+    }
     int dx = fx-gap->face_pixels.x, dy = fy-gap->face_pixels.y;
     if (luma_align(&gap->eye_pixels, image, dx, dy, 3, &ex, &ey) < .90f)
         return false;

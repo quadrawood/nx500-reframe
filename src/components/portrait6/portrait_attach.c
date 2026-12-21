@@ -43,6 +43,26 @@ static struct attachment imports[4];
 static uintptr_t capture_resume, face_base;
 static face_fn stock_face;
 static int selected, processing, reported;
+static bool video_flag_verified;
+
+/* The serialized producer reads OEM cached D/R/U/L only during still preview.
+ * Use it as a hint, never rotate a published box from a sensor event. */
+static bool pose_verified;
+static int pose_code,pose_candidate;
+static unsigned pose_votes;
+int nxl_direction(void){return pose_code-1;}
+void nxl_sample_direction(int enabled)
+{
+    int v=enabled && pose_verified ? ((int (*)(bool))0x1d1184)(false) : 0;
+    if(v<1 || v>4){pose_code=pose_candidate=0;pose_votes=0;return;}
+    if(!pose_code)pose_code=v;
+    if(v!=pose_candidate){pose_candidate=v;pose_votes=1;}
+    else if(pose_votes<2 && ++pose_votes==2)pose_code=v;
+}
+
+int bird_start(void);
+void bird_invalidate(void);
+_Thread_local int nxl_movie;
 
 static void status(const char *message)
 {
@@ -59,12 +79,12 @@ static void status(const char *message)
 void portrait_progress(const char *message)
 {
     int mode=__atomic_load_n(&selected,__ATOMIC_ACQUIRE);
-    if (mode==focus_yunet_eye && !strcmp(message,"ACTIVE") &&
+    if (focus_is_eye(mode) && !strcmp(message,"ACTIVE") &&
         !(__atomic_fetch_or(&reported,2,__ATOMIC_ACQ_REL)&2)) {
         status("EYE_PUBLISHED");
     } else if (mode!=focus_stock && !strcmp(message,"YUNET_FACE_USED") &&
                !__atomic_fetch_or(&reported,1,__ATOMIC_ACQ_REL)) {
-        status("YUNET_FACE_USED");
+        status(focus_is_animal(mode)?"ANIMAL_PUBLISHED":focus_is_wildlife(mode)?"BIRD_PUBLISHED":"YUNET_FACE_USED");
     }
 }
 
@@ -167,7 +187,7 @@ int portrait_mode(void)
 
 bool portrait_eye_enabled(void)
 {
-    return portrait_mode()==focus_yunet_eye;
+    return focus_is_eye(portrait_mode());
 }
 
 /* The stock caller establishes the function ABI and the lifetime of the frame. */
@@ -177,6 +197,9 @@ static int face_adapter(void *owner, unsigned char *data, int w, int h, int trac
     if ((uintptr_t)__builtin_return_address(0)!=capture_resume || !owner ||
         __atomic_exchange_n(&processing,1,__ATOMIC_ACQUIRE))
         return stock_face(owner,data,w,h,tracking,orientation);
+    /* This preview class owns movie events as well. Never start a
+     * second producer or override manual focus or incompatible frames. */
+    nxl_movie=video_flag_verified ? *(volatile const uint8_t *)0x5bc190 : -1;
     int result=portrait_run(owner,data,w,h,tracking,orientation);
     __atomic_store_n(&processing,0,__ATOMIC_RELEASE);
     return result;
@@ -251,6 +274,16 @@ static bool attach(void)
     }
     /* Stays valid for the life of the camera process. Keep the first bindings immutable. */
     if (!stock_face) {
+        static const unsigned char recording_getter[16]={
+            0x90,0x3b,0x0b,0xe3,0x5b,0x30,0x40,0xe3,0x00,0x06,0xd3,0xe5,0x1e,0xff,0x2f,0xe1};
+        video_flag_verified=mapped(0x356a2c,16,"r-xp",app_path,0x34ea2c) &&
+            !memcmp((const void *)0x356a2c,recording_getter,16) &&
+            mapped(0x5bc190,1,"rw-p",NULL,0);
+        static const unsigned char rotate_code[]={0x10,0x40,0x2d,0xe9,0x0,0x40,0xa0,0xe1,0x0,0x0,0xa0,0xe3,0xd8,0x12,0x0,0xe3,0x3a,0x10,0x40,0xe3,0x62,0x72,0xfb,0xeb,0x1,0x30,0x40,0xe2,0x3,0x0,0x53,0xe3,0x3,0xf1,0x9f,0x97,0x3,0x0,0x0,0xea,0xdc,0x11,0x1d,0x0,0xc4,0x11,0x1d,0x0,0xcc,0x11,0x1d,0x0,0xd4,0x11,0x1d,0x0,0x0,0x30,0xa0,0xe3,0x6,0x0,0x0,0xea,0x2,0x30,0xa0,0xe3,0x4,0x0,0x0,0xea,0x3,0x30,0xa0,0xe3,0x2,0x0,0x0,0xea,0x4,0x30,0xa0,0xe3,0x0,0x0,0x0,0xea,0x1,0x30,0xa0,0xe3,0x0,0x0,0x54,0xe3,0x3,0x0,0xa0,0x1,0x10,0x80,0xbd,0xe8};
+        pose_verified=mapped(0x1d1184,sizeof rotate_code,"r-xp",app_path,0x1c9184) &&
+            !memcmp((const void *)0x1d1184,rotate_code,sizeof rotate_code) &&
+            mapped(0x3a02d8,12,"r-xp",app_path,0x3982d8) &&
+            !memcmp((const void *)0x3a02d8,"orientation",12);
         stock_face=(face_fn)face;
         capture_resume=cb+0x9cab8;
         face_base=fb;
@@ -281,8 +314,9 @@ __attribute__((visibility("default"))) int nx500_portrait6_set_mode(int mode)
         return 0;
     if (mode==__atomic_load_n(&selected,__ATOMIC_ACQUIRE) && mode!=focus_stock && ready_imports())
         return 1;
-    __atomic_store_n(&selected,0,__ATOMIC_RELEASE);
     if (mode==focus_stock) {
+        __atomic_store_n(&selected,0,__ATOMIC_RELEASE);
+        bird_invalidate();
         status("DISABLED");
         return 1;
     }
@@ -294,8 +328,13 @@ __attribute__((visibility("default"))) int nx500_portrait6_set_mode(int mode)
         status("BINDING_REJECTED");
         return 0;
     }
+    if(focus_is_wildlife(mode) && (!video_flag_verified || !bird_start())){
+        status("BIRD_UNAVAILABLE");
+        return 0;
+    }
+    bird_invalidate();
     __atomic_store_n(&reported,0,__ATOMIC_RELEASE);
-    status(mode==focus_yunet_face?"YUNET_FACE_READY":"PORTRAIT6_READY");
+    status(focus_is_animal(mode)?"ANIMAL_READY":focus_is_wildlife(mode)?"BIRD_READY":mode==focus_yunet_face?"YUNET_FACE_READY":"PORTRAIT6_READY");
     __atomic_store_n(&selected,mode,__ATOMIC_RELEASE);
     return 1;
 }

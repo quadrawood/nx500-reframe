@@ -8,6 +8,7 @@
 
 #include "../model_box.h"
 #include "face-bridge.h"
+#include "../../yn_note.h"
 #ifdef NXL_PORTRAIT_FACE_RECALL
 #include "portrait-eyes.h"
 #endif
@@ -30,6 +31,8 @@ extern unsigned portrait_search_view(struct portrait_search *, const uint8_t *,
                                      const struct portrait_view *, struct portrait_box *);
 extern unsigned portrait_search_checked(struct portrait_search *, const uint8_t *,
                                         const struct portrait_view *, struct portrait_box *, enum portrait_turn);
+extern unsigned portrait_search_roll(struct portrait_search *, const uint8_t *,
+                                    const struct portrait_roll *, struct portrait_box *, enum portrait_turn);
 #endif
 
 typedef int (*find_fn)(uint8_t *, int, int, int, int);
@@ -40,7 +43,7 @@ struct native_box { int x, y, width, height; };
 struct face_search_scope {
     const uint8_t *frame;
     struct native_box boxes[FACE_CAPACITY];
-    unsigned box_count;
+    unsigned box_count,local_calls;
     bool face_only, fresh, replace_scan, enrolled, searched, submitted;
 #ifdef NXL_PORTRAIT_FACE_RECALL
     bool prepared;
@@ -50,6 +53,13 @@ struct face_search_scope {
 /* This is the same native producer thread that owns the AF buffer. Scope is
  * cleared before publishing results, and only that thread can replace a scan. */
 static _Thread_local struct face_search_scope scope;
+/* Animal-only, limited to the OEM producer on this thread. Let the native
+ * finder clear its per-frame state. No changes to enrollment or metering. */
+static _Thread_local const uint8_t *animal_frame;
+static _Thread_local unsigned animal_find;
+void yn_animal_scope(const uint8_t *frame){
+    animal_frame=frame;animal_find=0;
+}
 static _Thread_local struct portrait_search *model;
 static find_fn original_find;
 static scan_fn original_scan;
@@ -228,8 +238,35 @@ int nxl_portrait_format_timing(char *out, unsigned capacity)
 #endif
 #endif
 
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdio.h>
+static _Thread_local struct {
+    uint64_t start,cpu,ready,wall0,cpu0;
+    unsigned path,turn,raw,score,us,cpu_us,fast;
+    struct portrait_view view;
+} pr;
+static _Thread_local uint64_t probe_retry;
+static unsigned micros(uint64_t a,uint64_t b){
+    return a && b>=a ? (unsigned)((b-a)/1000) : 0;
+}
+static void start_search(unsigned path,struct portrait_view view,unsigned turn,bool fast){
+    if(!pr.start)return;
+    pr.path=path;pr.view=view;pr.turn=turn;pr.fast=fast;
+    pr.cpu0=sample_clock(CLOCK_THREAD_CPUTIME_ID);
+    pr.wall0=sample_clock(CLOCK_MONOTONIC);
+}
+static void stop_search(unsigned n,const struct portrait_box *boxes){
+    if(!pr.start)return;
+    pr.us=micros(pr.wall0,sample_clock(CLOCK_MONOTONIC));
+    pr.cpu_us=micros(pr.cpu0,sample_clock(CLOCK_THREAD_CPUTIME_ID));
+    pr.raw=n;
+    if(n)pr.score=boxes[0].score;
+}
+static void probe_end(void);
 void nxl_portrait_begin(const uint8_t *frame, bool face_only)
 {
+    scope.local_calls=0;
     scope.frame = frame;
     scope.face_only = face_only;
     scope.searched = false;
@@ -238,15 +275,24 @@ void nxl_portrait_begin(const uint8_t *frame, bool face_only)
 #ifdef NXL_PORTRAIT_FACE_RECALL
     scope.prepared = false;
 #endif
-    if (face_only)
+    pr.start=0;
+    if (face_only) {
+        uint64_t t=sample_clock(CLOCK_MONOTONIC);
+        if(t && t>=probe_retry){
+            pr=(__typeof__(pr)){.start=t,.cpu=sample_clock(CLOCK_THREAD_CPUTIME_ID)};
+        }
         prepare_face_frame(frame);
+        if(pr.start)pr.ready=sample_clock(CLOCK_MONOTONIC);
+    }
 }
 
 void nxl_portrait_end(void)
 {
+    if(pr.start)probe_end();
     scope.frame = NULL;
 }
 
+unsigned yn_local_calls(void){return scope.local_calls;}
 bool nxl_portrait_searched(void)
 {
     return scope.searched;
@@ -348,6 +394,26 @@ static void enroll_one_face(struct eye_box face)
 
 static struct portrait_view recovery_view(struct eye_box face);
 #include "face-stability.h"
+static void probe_end(void){
+    const uint64_t done=sample_clock(CLOCK_MONOTONIC);
+    const unsigned cpu=micros(pr.cpu,sample_clock(CLOCK_THREAD_CPUTIME_ID));
+    static _Thread_local unsigned rows;
+    if(rows>=12000){probe_retry=UINT64_MAX;return;}
+    int fd=open("/tmp/yn164.csv",O_WRONLY|O_APPEND|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    if(fd<0){probe_retry=done+1000000000ULL;return;}
+    ++rows;
+    struct native_box b=scope.box_count?scope.boxes[0]:(struct native_box){0};
+    char line[384];
+    int n=snprintf(line,sizeof line,"%llu,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%u,%u\n",
+      (unsigned long long)(pr.start/1000),micros(pr.start,pr.ready),micros(pr.start,done),cpu,
+      pr.path,pr.fast,pr.us,pr.cpu_us,pr.turn,pr.view.left,pr.view.top,pr.view.width,pr.view.height,
+      pr.raw,pr.score,(unsigned)scope.fresh,scope.box_count,(unsigned)face_filter.roll.active,
+      face_filter.roll.angle,b.x,b.y,b.width,b.height,micros(done,face_filter.next_search),micros(pr.start,pr.wall0));
+    if(n<=0 || (unsigned)n>=sizeof line || write(fd,line,(size_t)n)!=n)probe_retry=done+1000000000ULL;
+    close(fd);
+}
+
+int nxl_face_bridge_used(void) { return face_filter.bridging; }
 
 int nxl_portrait_face_boxes(struct eye_box *boxes)
 {
@@ -364,6 +430,7 @@ void nxl_portrait_reset_face_filter(void)
     face_filter.last_search_end = face_filter.last_search_cost = face_filter.last_advance = 0;
     face_filter.peeked_deadline = 0;
     face_filter.fast_used = 0;
+    face_filter.cooldown_until = 0;
 }
 
 #ifdef NXL_PORTRAIT_FACE_HOLD
@@ -464,6 +531,13 @@ int portrait_find(uint8_t *image, int width, int height, int xscale, int yscale)
 {
     if (!original_find)
         return 0;
+    if (animal_frame && image==animal_frame && width==FRAME_WIDTH &&
+        height==FRAME_HEIGHT && xscale==100 && yscale==100) {
+        ++animal_find;
+        int result=original_find(image,width,height,xscale,yscale);
+        --animal_find;
+        return result;
+    }
     if (scope.frame)
         scope.searched = true;
     if (!scope.frame || image != scope.frame || width != FRAME_WIDTH || height != FRAME_HEIGHT ||
@@ -513,12 +587,19 @@ int portrait_scan(void *pyramid, void *detector, void *region, bool full);
 
 __attribute__((noinline)) int portrait_scan(void *pyramid, void *detector, void *region, bool full)
 {
+    if(animal_frame){
+        if(animal_find){++yn_note.skip_full;return 0;}
+        if(region && !full && local_scan && local_scan((uintptr_t)__builtin_return_address(0))){
+            ++yn_note.skip_local;return 0;
+        }
+    }
     if (!scope.replace_scan) {
         if (scope.frame && scope.face_only) {
             uintptr_t caller = (uintptr_t)__builtin_return_address(0);
             if (!scope.box_count || !region || full || !local_scan(caller))
                 return 0;
         }
+        if(scope.frame && region && !full && local_scan((uintptr_t)__builtin_return_address(0)))scope.local_calls++;
         return original_scan ? original_scan(pyramid, detector, region, full) : 0;
     }
     if (scope.enrolled)

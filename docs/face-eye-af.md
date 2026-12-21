@@ -1,4 +1,6 @@
-# YuNet 人脸与人眼对焦
+# V1.58 及早期版本的 YuNet 人脸与人眼对焦
+
+V1.70 请参阅[主体识别对焦](subject-recognition.md)。下文记录旧版实现。
 
 设置菜单提供原厂人脸、YuNet 人脸、YuNet 人脸加人眼三档。菜单通过原厂动态加载入口取得 Portrait6 的模式函数，将档位单独保存到 `/opt/usr/.nx500-eye-af`。[菜单和模块装载](../src/components/native-menu/native_menu.c#L84) · [档位偏好](../src/components/native-menu/eye_preference.h)
 

@@ -186,7 +186,7 @@ def main():
         part.add_argument("--out", type=Path, required=True)
         part.add_argument("--factory" if target == "lut" else "--stock-libs", type=Path, required=True)
         if target == "gallery":
-            part.add_argument("--camera", type=Path, required=True, help="di-camera-app from the V1.57 image")
+            part.add_argument("--camera", type=Path, required=True, help="di-camera-app from the V1.70 image")
     args = parser.parse_args()
     if args.target == "firmware":
         build_firmware(args)

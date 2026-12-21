@@ -12,10 +12,10 @@ from zipfile import ZipFile
 from slp_tool import build, crc_jamcrc, parse
 
 STOCK_SHA = "f4c238e811970cf858b5d734119477ea191d35cd29d9f84b584157ecfc4ee997"
-RELEASE_VERSION = "1.58"
-RELEASE_SHA = "5191ebf3e1e9d0ec3c25f80a5537e9e7f9dfc80f050e78853e327de95cac4cc9"
+RELEASE_VERSION = "1.70"
+RELEASE_SHA = "aa4b8c61d375eaf768810601756f997394b0d8f9092a56a223da99ccabe8becc"
 P7_SHA = "0d6bb5f66479d3e25ab90d600d904d166a482c4429a149b3afe0b4857f3860ff"
-PATCH = Path(__file__).resolve().parent / "nx500-reframe-v158.zst"
+PATCH = Path(__file__).resolve().parent / "nx500-reframe-v170.zst"
 APP = "/usr/apps/com.samsung.di-camera-app/bin/di-camera-app"
 STOCK_LIBRARIES = (
     "/lib/ld-2.13.so", "/lib/libc-2.13.so", "/lib/libdl-2.13.so",

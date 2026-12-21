@@ -78,7 +78,7 @@ shutter_kick_thumb:
     ldr r3, =0x47cff0
     ldm r3, {r0,r2}
     subs r0, #28
-    cmp r0, #2
+    cmp r0, #3
     bls active_shutter_menu
     adds r0, #4
     bne kick_return

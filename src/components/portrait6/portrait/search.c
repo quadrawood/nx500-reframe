@@ -370,6 +370,7 @@ API unsigned portrait_search_view(struct portrait_search *work, const uint8_t *f
     return decode_view(work, maps, view, PORTRAIT_SCORE_LIMIT, faces, NULL, portrait_upright, false);
 }
 
+#include "roll-input.h"
 API unsigned portrait_search_checked(struct portrait_search *work, const uint8_t *frame,
                                      const struct portrait_view *view, struct portrait_box faces[FACE_LIMIT],
                                      enum portrait_turn turn)
