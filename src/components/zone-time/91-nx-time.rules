@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="mlan0|wlan0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="nx-time.service", RUN+="/usr/bin/systemctl --no-block start nx-time.service"

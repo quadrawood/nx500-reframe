@@ -1,0 +1,12 @@
+--- a/wlan.sh
++++ b/wlan.sh
+@@ -347,4 +347,9 @@
+ "start")
+ start
++nx_rc=$?
++if [ "$nx_rc" = 0 ]; then
++ /usr/bin/setsid /usr/bin/nx-time </dev/null >/dev/null 2>&1 &
++fi
++exit "$nx_rc"
+ ;;
+ "force_stop")

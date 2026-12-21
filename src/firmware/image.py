@@ -13,7 +13,7 @@ from slp_tool import build, crc_jamcrc, parse
 
 STOCK_SHA = "f4c238e811970cf858b5d734119477ea191d35cd29d9f84b584157ecfc4ee997"
 RELEASE_VERSION = "1.70"
-RELEASE_SHA = "aa4b8c61d375eaf768810601756f997394b0d8f9092a56a223da99ccabe8becc"
+RELEASE_SHA = "00d22c6100abd9523f6295ec90e9c3f2ce101fe70a66d00ddef6f8afa4583624"
 P7_SHA = "0d6bb5f66479d3e25ab90d600d904d166a482c4429a149b3afe0b4857f3860ff"
 PATCH = Path(__file__).resolve().parent / "nx500-reframe-v170.zst"
 APP = "/usr/apps/com.samsung.di-camera-app/bin/di-camera-app"

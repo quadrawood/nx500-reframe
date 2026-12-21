@@ -85,7 +85,26 @@
 
 [鸟类模型的 200 条 ARM 回放结果](data/bird192-neon.csv)中，每张图对比 3,024 字节原始输出，共 **604,800 字节，差异为 0**。这说明该组 ARM 仿真输出与参考输出一致。每行的 `raw_byte_errors` 记录不同字节数，模型是否正确识别主体另看上方图库统计。
 
-- [INT8 推理、卷积内核与四组权重](../src/components/portrait6/bird/) · [后台识别、短时跟踪与头部复核](../src/components/portrait6/bird/worker.c)
-- [单人脸短时保持](../src/components/portrait6/portrait/native/face-stability.h) · [眼位选择、测光与辅助框](../src/components/portrait6/eye-af/src/eye-af.c) · [Fn 菜单](../src/components/native-menu/fn_subject_menu.h)
+## 从源码到机内对焦库
+
+从 [编译入口 build_portrait](../src/build.py#L69-L81) 开始，查看 [Portrait6 编译清单与 NEON 参数](../src/components/portrait6/build.py)。同一份 `bird.c` 通过 `ANIMAL` 和 `HEAD` 两个编译开关生成四个目标文件，最后与人脸、眼部和跟踪代码链接为 `nxl-portrait6.so`。
+
+| 审阅环节 | 对应源码与编译输入 |
+|---|---|
+| 主体及头部推理 | [推理与解码](../src/components/portrait6/bird/bird.c) · [NEON 卷积内核](../src/components/portrait6/bird/search_kernels.h) |
+| INT8 权重 | [鸟类](../src/components/portrait6/bird/bird_weights.h) · [鸟头](../src/components/portrait6/bird/birdhead_weights.h) · [动物](../src/components/portrait6/bird/animal_weights.h) · [动物头](../src/components/portrait6/bird/animalhead_weights.h) |
+| 跟踪与目标切换 | [异步推理和头部复核](../src/components/portrait6/bird/worker.c) · [亮度匹配](../src/components/portrait6/tracking/luma_match.h) · [人脸短时保持](../src/components/portrait6/portrait/native/face-stability.h) |
+| 人像和测光 | [旋转跟踪](../src/components/portrait6/portrait/native/face-roll.h) · [左右眼映射](../src/components/portrait6/focus_mode.h) · [眼位选择、测光与辅助框](../src/components/portrait6/eye-af/src/eye-af.c) |
+| 接入机身 | [Fn 菜单](../src/components/native-menu/fn_subject_menu.h) · [主菜单](../src/components/native-menu/native_menu.c) · [取景回调](../src/components/portrait6/portrait_attach.c) · [导出符号](../src/components/portrait6/portrait/native/exports.map) |
+
+### 单独编译 Portrait6
+
+按[构建说明](../src/README.md)准备 Zig 和 Python 依赖。在仓库根目录运行下列命令，将 `--zig` 指向本地可执行文件。将原厂 1.12 的 `libc-2.13.so`、`libdl-2.13.so`、`librt-2.13.so`、`libm-2.13.so` 和 `ld-2.13.so` 放在 `inputs/stock-libs`。
+
+```powershell
+python src/build.py portrait --zig ./tools/zig/zig.exe --stock-libs inputs/stock-libs --out build/portrait
+```
+
+在 `build/portrait/` 中查看动态库 `nxl-portrait6.so` 和链接映射 `nxl-portrait6.map`。要连同机身菜单一起审阅，可下载 [V1.70 源码包](https://github.com/quadrawood/nx500-reframe/releases/download/v1.70/NX500-Reframe-V1.70-source.zip)。
 
 本版已有 ARM 离线选眼、菜单回读及镜像回读记录。实际合焦速度还取决于镜头、光线和主体运动。建议先在熟悉的场景确认对焦点，再用于连续拍摄。

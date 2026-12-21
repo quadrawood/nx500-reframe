@@ -32,7 +32,8 @@ python src/build.py candidate --factory inputs/NX500_FW_v1.12.zip --zig zig --ve
 | --- | --- |
 | [native-menu](components/native-menu/) | 原生菜单、无镜头释放、静音快门、视频规格和快启挂接 |
 | [picture-wizard](components/picture-wizard/) | 十一档 LUT、原生选表、Fn 标签与 A9/P7 一致性检查 |
-| [portrait6](components/portrait6/) | YuNet 模型、机身对焦桥接、人眼位置与 [竖拍转向](components/portrait6/portrait/native/face-turn.h) |
+| [portrait6](components/portrait6/) | [主体识别代码索引与单独编译步骤](../docs/subject-recognition.md#单独编译-portrait6) |
+| [ZoneTime](components/zone-time/) | 联网校时服务、时区换算与启动配置 |
 | [wireless-gallery](components/wireless-gallery/) | 机身面板、热点流程、网页相簿与频段确认 |
 | [firmware](firmware/) | SLP 解析、发行差量、rootfs 装配与校验 |
 | [tools](tools/) | 快启保存页核对、菜单挂接编译、LUT 转换、换表和预览 |

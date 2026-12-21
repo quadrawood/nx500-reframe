@@ -1,0 +1,7 @@
+[Unit]
+Description=NX500 WiFi clock
+After=deviced.service
+[Service]
+Type=simple
+ExecStart=/usr/bin/nx-time
+Nice=15

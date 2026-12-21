@@ -1,0 +1,43 @@
+rm /etc/connman/main.conf
+rm /usr/bin/wlan.sh
+cd /usr/bin
+write wlan.sh wlan.sh
+set_inode_field /usr/bin/wlan.sh mode 0100500
+set_inode_field /usr/bin/wlan.sh uid 0
+set_inode_field /usr/bin/wlan.sh gid 0
+ea_set /usr/bin/wlan.sh security.SMACK64 _
+ea_set /usr/bin/wlan.sh security.SMACK64EXEC _
+cd /usr/bin
+write nx-time nx-time
+set_inode_field /usr/bin/nx-time mode 0100755
+set_inode_field /usr/bin/nx-time uid 0
+set_inode_field /usr/bin/nx-time gid 0
+ea_set /usr/bin/nx-time security.SMACK64 _
+ea_set /usr/bin/nx-time security.SMACK64EXEC _
+cd /usr/lib/systemd/system
+write nx-time.service nx-time.service
+set_inode_field /usr/lib/systemd/system/nx-time.service mode 0100644
+set_inode_field /usr/lib/systemd/system/nx-time.service uid 0
+set_inode_field /usr/lib/systemd/system/nx-time.service gid 0
+ea_set /usr/lib/systemd/system/nx-time.service security.SMACK64 _
+cd /etc/udev/rules.d
+write 91-nx-time.rules 91-nx-time.rules
+set_inode_field /etc/udev/rules.d/91-nx-time.rules mode 0100644
+set_inode_field /etc/udev/rules.d/91-nx-time.rules uid 0
+set_inode_field /etc/udev/rules.d/91-nx-time.rules gid 0
+ea_set /etc/udev/rules.d/91-nx-time.rules security.SMACK64 _
+cd /etc/connman
+write main.conf main.conf
+set_inode_field /etc/connman/main.conf mode 0100644
+set_inode_field /etc/connman/main.conf uid 0
+set_inode_field /etc/connman/main.conf gid 0
+ea_set /etc/connman/main.conf security.SMACK64 connman
+mkdir /usr/lib/systemd/system/connman.service.wants
+cd /usr/lib/systemd/system/connman.service.wants
+symlink nx-time.service ../nx-time.service
+mkdir /usr/lib/systemd/system/net-config.service.wants
+cd /usr/lib/systemd/system/net-config.service.wants
+symlink nx-time.service ../nx-time.service
+mkdir /usr/lib/systemd/system/di-camera-app.service.wants
+cd /usr/lib/systemd/system/di-camera-app.service.wants
+symlink nx-time.service ../nx-time.service

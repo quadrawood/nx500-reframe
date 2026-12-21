@@ -19,7 +19,7 @@ static const struct{const char*path;unsigned size;uint32_t hash;}trial_files[]={
 {"/usr/bin/mobileap-agent",238804u,0x63852bb7u},
 {"/usr/sbin/net-config",117492u,0x299d7cf3u},
 {"/usr/sbin/connmand",441048u,0x7031833du},
-{"/usr/bin/wlan.sh",7916u,0xf753e40du},
+{"/usr/bin/wlan.sh",8031u,0x96b9814du},
 {"/usr/bin/iwlist",26532u,0x0d39984eu},
 {"/usr/bin/mlanutl",183816u,0x03796f40u},
 {"/usr/lib/nx500-gallery/bin/nxl-wifi-server",128844u,0xa476fe67u},
