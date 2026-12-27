@@ -1,20 +1,27 @@
 # NX500 Reframe
 
-## Metol 兼容实验包
+## V1.71 Metol 兼容实验版
 
-此分支在 NX500 Reframe 1.70 ZoneTime 基础上集成 PR #1。1.71 实验包启用 night-v4 色度降噪，也包含鸟类与动物对焦调整、LUT 日志改写及 V-Log 共存保护。P7 沿用正式版 OIS 发送路径。包内的 `nx500.bin` 仅适用于三星 NX500。
+基于 V1.70 ZoneTime，集成 PR #1 的改动。适用于三星 NX500。
 
-[下载 1.71 Metol 兼容实验包](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.71-metol-compatibility) · [PR #1](https://github.com/quadrawood/nx500-reframe/pull/1)
+**获取固件。** 下载 ZIP 后解压，将包内的 `nx500.bin` 放到 FAT32 SD 卡根目录，再通过相机菜单更新。[直接下载 Metol 兼容固件 ZIP](https://github.com/quadrawood/nx500-reframe/releases/download/v1.71-metol-compatibility/NX500-Reframe-V1.71-Metol-Compatibility.zip) · [GitHub 预发布页面](https://github.com/quadrawood/nx500-reframe/releases/tag/v1.71-metol-compatibility)
 
-已通过离线分区与组件回读。真机刷写、Metol 共存体验和主体对焦效果仍待验证。
+### 相比 V1.70 ZoneTime 的改动
 
-复现时从仓库根目录运行以下命令。构建依赖见[构建说明](src/README.md)。
+- **Metol V-Log 共存。** 检测到 V-Log 切换事务时暂缓主体识别、静音快门和 LUT 的后台操作。检测到 V-Log 策略时，暂缓自动恢复或启用 Reframe LUT。
+- **高 ISO 色度降噪。** 此包启用 `night-v4`，调整 P7 中的高 ISO 色度降噪表，以减少暗部彩噪和色斑。
+- **鸟类与动物对焦。** 补搜新增四个重叠象限，头部瞬时锁定同时检查主体和头部置信度。降低推理线程优先级，稳定跟踪时的复检间隔从 220 ms 延长到 280 ms。
+- **LUT 日志。** 默认写入 `/tmp`，设置调试标记后才同时写入 SD 卡。
+
+镜像已通过离线分区与组件回读。真机刷写、Metol 共存和对焦效果仍待验证。[PR #1](https://github.com/quadrawood/nx500-reframe/pull/1) · [高 ISO 降噪数据](docs/high-iso-nr.md)
+
+### 从源码构建
+
+从仓库根目录运行以下命令，产物位于 `build/metol/nx500.bin`。[构建依赖](src/README.md)
 
 ```powershell
 python src/build.py candidate --factory inputs/NX500_FW_v1.12.zip --zig zig --component lut --component portrait --night-nr-v4 --version 1.71 --out build/metol/nx500.bin
 ```
-
-
 
 NX500 Reframe 是基于三星 NX500 原厂 1.12 的固件修改项目。实时 LUT、人眼及鸟类、动物主体识别对焦、双频无线相簿直接写入固件，从机身原生菜单使用。按键、菜单切换和返回取景沿用原厂路径，日常操作保持原厂的响应体验，开关机速度与原厂一致。固件还提供 2.5K 录像、无镜头释放和静音快门。
 
