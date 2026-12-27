@@ -33,7 +33,7 @@ def compiler(zig,stage):
         os.environ,ZIG_LOCAL_CACHE_DIR=str(stage/'zig-local'))
 
 
-def build_p7(stage,stock,zig):
+def build_p7(stage,stock,zig,night_nr_v4=False):
     stage.mkdir(parents=True,exist_ok=True)
     cc,env=compiler(zig,stage)
     raw=(HERE/'lut_payload.c').read_text(encoding='ascii')
@@ -88,6 +88,9 @@ def build_p7(stage,stock,zig):
     assert bytes(out[0x17933c:0x179340])==pack('<I',signature)
     assert orig[0x179384:0x1793f4]==out[0x179384:0x1793f4]
     assert {i&-4096 for i,(a,b) in enumerate(zip(orig,out)) if a!=b}=={0x51000,0x179000}
+    if night_nr_v4:
+        from p7_nr_v4 import apply_night_v4
+        apply_night_v4(out)
     address=0x80b85000
     out.extend(bytes(address-0x80000000-len(out)))
     for index in range(11):
