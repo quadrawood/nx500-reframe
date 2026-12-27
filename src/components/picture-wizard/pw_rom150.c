@@ -56,19 +56,33 @@ static int check_rom(int fd)
     return ok;
 }
 
-static void log_state(const char *msg)
+static void write_log_file(const char *path,const char *msg,unsigned n)
 {
-    const int fd=(int)call(5,(long)"/mnt/mmc/NX500_150_LUT.txt",0x8441,0644,0,0,0);
+    const int fd=(int)call(5,(long)path,0x8441,0644,0,0,0);
     if (fd<0) return;
-    unsigned n=0;
-    while (msg[n]) ++n;
     call(4,fd,(long)msg,n,0,0,0);
     call(6,fd,0,0,0,0,0);
+}
+
+/* Default to tmpfs to avoid frequent small writes on NX500's exFAT SD card.
+ * Mirror to SD only when an explicit debug flag file is present. */
+static void log_state(const char *msg)
+{
+    unsigned n=0;
+    while (msg[n]) ++n;
+    write_log_file("/tmp/nx500_150_lut.txt",msg,n);
+    if (call(33,(long)"/tmp/nx500_lut_sd_log",0,0,0,0,0)==0 ||
+        call(33,(long)"/mnt/mmc/NX500_LUT_DEBUG",0,0,0,0,0)==0)
+        write_log_file("/mnt/mmc/NX500_150_LUT.txt",msg,n);
 }
 
 int nx500_pw_backend_set(int enabled)
 {
     if ((unsigned)enabled>1) return 0;
+    if (enabled && call(33,(long)"/tmp/nx-lut-lite/clean-log.policy",0,0,0,0,0)==0) {
+        log_state("VLOG_ACTIVE_DEFERRED\n");
+        return 0;
+    }
     const int fd=(int)call(5,(long)"/dev/mem",0x101002,0,0,0,0);
     if (fd<0) { log_state("DEVICE_MAP_UNAVAILABLE\n"); return 0; }
     int ok=0;

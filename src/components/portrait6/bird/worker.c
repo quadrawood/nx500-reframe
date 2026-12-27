@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <sys/resource.h>
 #include "bird.h"
 #include "../focus_mode.h"
 #include "../yn_note.h"
@@ -61,8 +62,9 @@ static int wants_head(int mode){return mode==focus_bird_head||mode==focus_animal
 static void refine_job(void){
  job.head_index=-1;
  if(!wants_head(job.mode)||job.n<=0)return;
+ const float body_floor=job.kind==0?.56f:.50f;
  for(int i=0;i<job.n;i++){
-  if(job.kind==0 && job.out[i].score<.56f)break;
+  if(job.out[i].score<body_floor)break;
   Box b=convert(job.out[i],job.roi);
   if(b.w<20||b.h<20||!eye_box_in_frame(b,W,H))continue;
   Bird p[32];
@@ -86,6 +88,8 @@ static void infer_job(void){
 }
 static void *worker(void *unused){
  (void)unused;
+ /* Yield CPU priority to camera preview/AF callback threads on dual-core A9. */
+ (void)setpriority(PRIO_PROCESS,0,5);
  for(;;){
   if(waiter(&wake)){if(errno==EINTR)continue;return NULL;}
   if(__atomic_load_n(&state,__ATOMIC_ACQUIRE)==BUSY)infer_job();
@@ -312,7 +316,7 @@ static void follow_head(const uint8_t *img,Box prior,unsigned now){
  }
  fine.b=h;
 }
-static void accept_head(const uint8_t *img,int index,Box src,Box body,unsigned now){
+static void accept_head(const uint8_t *img,int index,float body_score,Box src,Box body,unsigned now){
  if(!tr.valid || !fine.valid || !inside(fine.b,body))fine.locked=fine.valid=0;
  if(index!=job.head_index || !wants_head(job.mode))return;
  Box h=job.head;
@@ -329,7 +333,9 @@ static void accept_head(const uint8_t *img,int index,Box src,Box body,unsigned n
   if(inside(q,body))h=q;
  }
  if(patch(img,h,ref,1))return;
- fine.locked=same||job.confidence>=.35f;
+ /* Gate immediate single-frame head lock by both head and body confidence to
+  * suppress false-positive head boxes on uncertain/background detections. */
+ fine.locked=(same && job.confidence>=.22f) || (job.confidence>=.42f && body_score>=.62f);
  fine.valid=1;fine.seen=now;fine.b=h;
  memcpy(fine.ref,ref,sizeof ref);
 }
@@ -383,8 +389,10 @@ static void accept(const uint8_t *img,unsigned now,int rescue){
   /* A low score can propose a crop but can never reach AF unverified. */
   if(weak && ((int32_t)(now-tr.weak_after)<0 || (b.w>60 && b.h>60) ||
       b.w>((job.dir&1)?116:174) || b.h>((job.dir&1)?174:116)))continue;
-  if(job.kind==1 && (b.w>job.roi.w*3/4||b.h>job.roi.h*7/8||b.x<=job.roi.x+2||b.y<=job.roi.y+2||
-     b.x+b.w>=job.roi.x+job.roi.w-2||b.y+b.h>=job.roi.y+job.roi.h-2))continue;
+  if(job.kind==1 && (b.w>job.roi.w*3/4||b.h>job.roi.h*7/8||
+     (job.roi.x>0 && b.x<=job.roi.x+2)||(job.roi.y>0 && b.y<=job.roi.y+2)||
+     (job.roi.x+job.roi.w<W && b.x+b.w>=job.roi.x+job.roi.w-2)||
+     (job.roi.y+job.roi.h<H && b.y+b.h>=job.roi.y+job.roi.h-2)))continue;
   uint8_t ref[L*L];
   struct spin spin={.src=b};
   if(patch(snapshot,b,ref,1)>0)continue;
@@ -403,7 +411,7 @@ static void accept(const uint8_t *img,unsigned now,int rescue){
   if(tr.valid&&!similar(tr.b,b)){yn_note.reject=9;continue;}
   }
   yn_note.reject=0;
-  accept_head(img,i,spin.src,b,now);
+  accept_head(img,i,job.out[i].score,spin.src,b,now);
   yn_note.accepted=i+1;
   motion=spin;preferred=detected=job.dir;
   if(weak)tr.weak_after=now+650;
@@ -414,7 +422,7 @@ static void accept(const uint8_t *img,unsigned now,int rescue){
   if(!tr.confirmed||job.out[i].score<.60f||!similar(job.anchor,b))tr.quiet=0;
   else if(tr.quiet && still_since)still_box=b;
   if(job.cost<=125 && (int32_t)(now-tr.slow_until)>=0)
-   tr.next=tr.confirmed?job.stamp+(tr.fast?110:tr.quiet>=5&&(!wants_head(job.mode)||(fine.locked&&job.head_index==i))?220:150):now;
+   tr.next=tr.confirmed?job.stamp+(tr.fast?110:tr.quiet>=5&&(!wants_head(job.mode)||(fine.locked&&job.head_index==i))?280:150):now;
   return;
  }
  if(rescue)return;
@@ -559,13 +567,24 @@ int bird_frame(const uint8_t *img,Box *box,int reset,int mode,Box *parent){
    int dy=tr.confirmed||tr.recover?lim(2*tr.dy,-24,24):0;
    r=(Box){lim(tr.b.x+dx+(tr.b.w-w)/2,0,W-w)&~1,lim(tr.b.y+dy+(tr.b.h-h)/2,0,H-h)&~1,w,h};
    kind=tr.recover?4:tr.weak?3:2;tr.recover=0;
-  }else if(kind==1)r=dir&1?(Box){176,44,176,264}:(Box){132,88,264,176};
+  }else if(kind==1){
+   /* Cycle center + 4 overlapping quadrants so small off-center birds/animals
+    * (<32 px at full-frame 192x128) get local zoom coverage. */
+   static const Box h_crops[5]={
+    {132,88,264,176},{0,0,288,192},{240,0,288,192},{0,160,288,192},{240,160,288,192}
+   };
+   static const Box v_crops[5]={
+    {176,44,176,264},{0,0,192,288},{336,0,192,288},{0,64,192,288},{336,64,192,288}
+   };
+   unsigned crop_idx=(tr.turn/2)%5;
+   r=(dir&1)?v_crops[crop_idx]:h_crops[crop_idx];
+  }
   job.id=++serial;
   yn_note.next_id=job.id;yn_note.queued=kind+1;
   job.anchor=tr.b;job.mode=mode;job.dir=dir;
   job.gen=gen;job.stamp=now;job.roi=r;job.kind=kind;
   memcpy(snapshot,img,sizeof snapshot);
-  unsigned gap=tr.valid?(tr.fast?110:tr.quiet>=5&&(!wants_head(mode)||fine.locked)?220:150):(tr.turn>=12?275:160);
+  unsigned gap=tr.valid?(tr.fast?110:tr.quiet>=5&&(!wants_head(mode)||fine.locked)?280:150):(tr.turn>=12?275:160);
   if(tr.fast)--tr.fast;
   if((int32_t)(now-tr.slow_until)<0)gap=300;
   tr.next=now+gap;

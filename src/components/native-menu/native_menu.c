@@ -209,8 +209,23 @@ done:
     return 0;
 }
 
+static int gamma_transaction_active(void)
+{
+    int (*file_exists)(const char *,int)=(void *)0xac0e8;
+    return file_exists("/tmp/nx-lut-lite/video-fullwidth.pending",0)==0 ||
+           file_exists("/tmp/nx-lut-lite/clean-log-command.lock",0)==0;
+}
+
+static int metol_vlog_active(void)
+{
+    int (*file_exists)(const char *,int)=(void *)0xac0e8;
+    return file_exists("/tmp/nx-lut-lite/clean-log.policy",0)==0;
+}
+
 static int queue_eye(struct extension *layout,int request)
 {
+    if (gamma_transaction_active())
+        return 0;
     if (__atomic_exchange_n(&layout->eye_busy,1,__ATOMIC_ACQUIRE))
         return 0;
     layout->request=request;
@@ -256,6 +271,8 @@ static void *apply_lut(void *opaque)
 
 static void queue_lut(struct extension *layout,int restore)
 {
+    if (gamma_transaction_active() || (restore && metol_vlog_active()))
+        return;
     if (__atomic_exchange_n(&layout->lut_busy,1,__ATOMIC_ACQUIRE)) return;
 #if NX500_CAP_RECONCILE
     layout->lut_restore=restore;

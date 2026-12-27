@@ -97,6 +97,10 @@ static void *silent_worker(void *opaque)
 
 static void queue_silent(struct extension *layout,int request)
 {
+    int (*file_exists)(const char *,int)=(void *)0xac0e8;
+    if (file_exists("/tmp/nx-lut-lite/video-fullwidth.pending",0)==0 ||
+        file_exists("/tmp/nx-lut-lite/clean-log-command.lock",0)==0)
+        return;
     if (request==silent_restore) {
         int empty=-1;
         if (!__atomic_compare_exchange_n(&layout->silent_queued,&empty,request,0,

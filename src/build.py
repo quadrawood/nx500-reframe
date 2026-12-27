@@ -50,7 +50,8 @@ def build_lut(args):
     with tempfile.TemporaryDirectory(prefix="nx500-stock-", dir=args.out) as directory:
         source = firmware_file(args.factory, Path(directory))
         _, parts = read_image(source, "1.12", STOCK_SHA)
-        _, p7 = build_p7(args.out, parts[5]["data"], args.zig)
+        _, p7 = build_p7(args.out, parts[5]["data"], args.zig,
+                         night_nr_v4=getattr(args, "night_nr_v4", False))
     if hashlib.sha256(p7).hexdigest() != P7_SHA:
         print("P7 differs from the published image. Output is for offline development.")
     library = build_library(args.out, args.zig)
@@ -124,7 +125,7 @@ def build_candidate(args):
             out = scratch / name
             out.mkdir()
             COMPONENTS[name](SimpleNamespace(factory=factory, zig=zig, stock_libs=stock_libs,
-                                             out=out, camera=camera))
+                                             out=out, camera=camera, night_nr_v4=args.night_nr_v4))
             if name == "lut":
                 p7 = (out / "p7.147.bin").read_bytes()
                 replacements.update({NATIVE: out / Path(NATIVE).name, "/usr/lib/nx-menu.so": out / Path(NATIVE).name})
@@ -178,6 +179,8 @@ def main():
     candidate.add_argument("--e2fsck", default="e2fsck")
     candidate.add_argument("--component", choices=COMPONENTS, action="append")
     candidate.add_argument("--lut-icons", type=Path, help="Folder containing replacement LCD/HDMI LUT previews")
+    candidate.add_argument("--night-nr-v4", action="store_true",
+                           help="Apply verified night-v4 high-ISO chroma NR tables to P7")
     verify = subparsers.add_parser("verify", help=f"check the published V{RELEASE_VERSION} nx500.bin")
     verify.add_argument("image", type=Path)
     for target in COMPONENTS:
@@ -187,6 +190,9 @@ def main():
         part.add_argument("--factory" if target == "lut" else "--stock-libs", type=Path, required=True)
         if target == "gallery":
             part.add_argument("--camera", type=Path, required=True, help="di-camera-app from the V1.70 image")
+        if target == "lut":
+            part.add_argument("--night-nr-v4", action="store_true",
+                              help="Apply verified night-v4 high-ISO chroma NR tables to P7")
     args = parser.parse_args()
     if args.target == "firmware":
         build_firmware(args)
