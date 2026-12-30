@@ -122,3 +122,70 @@ def apply_night_v4(p7_image):
             _put_u32(p7_image, addr, value)
             changed += 1
     return changed
+
+
+BNR_TBL = 0x8062FDA0       # 11 x 11 B (byte-packed per ISO)
+NANR_M0_CTRL = 0x80632FAC  # 11 x 4 x 0x2C B (sub=2 active on Still high-ISO)
+NANR_M0_T3 = 0x80635104    # 11 x 4 x 36 B   (sub=2 blend/protection curve)
+EE_M0_TBL_C = 0x80635F90   # 11 x 16 B (8 x u16 luminance-adaptive coring)
+
+
+def _pack_u16_words(base_vaddr, values):
+    return {
+        base_vaddr + i * 2: (values[i] & 0xFFFF) | ((values[i + 1] & 0xFFFF) << 16)
+        for i in range(0, len(values), 2)
+    }
+
+
+def apply_night_v5(p7_image):
+    """Apply night-v5 (night-v4 + BNR + NANR sub=2 + EE Table C coring).
+
+    Extends apply_night_v4() with verified NX500 v1.12 P7 .rodata edits:
+      - CIpcBNRD5 (0x8062FDA0): enable byte2=1 & +1 grade at idx 6/7
+      - CIpcNanrD5 mode==0 sub=2 (0x80632FAC / 0x80635104): lower flat residual
+        floor t3[0], raise protection gain t3[1] & knees t3[2..4], tighten
+        spatial radius ctrl[9] at idx 7/8, restore t3[8]=12288 at idx 7
+      - CIpcEeD5 mode==0 Table C (0x80635F90): keep shadow coring [0..1] stock
+        and lower mid/bright coring [2..7] on verified idx 0/1 (-25%) and
+        idx 6/7/8 (-22%). idx 2..5 are left stock pending on-camera testing.
+
+    Returns the total number of 32-bit words modified relative to input.
+    """
+    changed = apply_night_v4(p7_image)
+    patches = {}
+
+    # 1. CIpcBNRD5 Bayer pre-demosaic NR (11 B/row, aligned 32-bit RMW)
+    patches[0x8062FDE0] = (_get_u32(p7_image, 0x8062FDE0) & 0xFF00FFFF) | (6 << 16)
+    patches[0x8062FDE4] = (_get_u32(p7_image, 0x8062FDE4) & 0xFFFFFF00) | 1
+    patches[0x8062FDEC] = (_get_u32(p7_image, 0x8062FDEC) & 0x00FF00FF) | (7 << 8) | (1 << 24)
+
+    # 2. CIpcNanrD5 mode==0 sub=2 (idx 6, 7, 8)
+    for idx, ctrl9, t3_updates in (
+        (6, 22, {0: 820, 1: 1024, 2: 80, 3: 144, 4: 208}),
+        (7, 34, {0: 900, 1: 1152, 2: 88, 3: 152, 4: 216, 8: 12288}),
+        (8, 48, {0: 860, 1: 1280, 3: 152, 4: 216}),
+    ):
+        c_base = NANR_M0_CTRL + idx * 0xB0 + 2 * 0x2C
+        t3_base = NANR_M0_T3 + idx * 144 + 2 * 36
+        patches[c_base + 9 * 4] = ctrl9
+        for slot, val in t3_updates.items():
+            patches[t3_base + slot * 4] = val
+
+    # 3. CIpcEeD5 mode==0 Table C luminance-adaptive coring (shadow [0..1] stock)
+    for idx in (0, 1):
+        patches.update(_pack_u16_words(
+            EE_M0_TBL_C + idx * 16,
+            (65, 200, 225, 300, 370, 425, 475, 520),
+        ))
+    for idx, row in (
+        (6, (220, 800, 1000, 1320, 1640, 1870, 2090, 2260)),
+        (7, (260, 960, 1150, 1520, 1880, 2150, 2400, 2600)),
+        (8, (320, 1190, 1370, 1830, 2220, 2520, 2820, 3130)),
+    ):
+        patches.update(_pack_u16_words(EE_M0_TBL_C + idx * 16, row))
+
+    for addr, value in patches.items():
+        if _get_u32(p7_image, addr) != value:
+            _put_u32(p7_image, addr, value)
+            changed += 1
+    return changed

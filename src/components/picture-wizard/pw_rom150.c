@@ -93,6 +93,30 @@ void gamma_yield(void){
     const long delay[]={0,25000000};
     for(int i=0;i<6 && transition();++i)call(162,(long)delay,0,0,0,0,0);
 }
+static void night_reload_param(int fd,uint32_t ptr_addr){
+    volatile uint32_t *pp=region(fd,ptr_addr&~4095u,4096,1);
+    if(!pp)return;
+    uint32_t p=pp[(ptr_addr&4095u)/4];
+    unmap(pp,4096);
+    if(p<0x80000000u || p>=0xbffff000u || (p&3u))return;
+    volatile uint32_t *hdr=region(fd,p&~4095u,0x2000,1);
+    if(!hdr)return;
+    uint32_t off=(p&4095u)/4;
+    uint32_t cur=hdr[off]==0x8062f5f8u?hdr[off+1]:0;
+    unmap(hdr,0x2000);
+    for(unsigned i=0;i<16 && cur>=0x80000000u && cur<0xbffff000u && !(cur&3u);i++){
+        volatile uint32_t *node=region(fd,cur&~4095u,0x2000,3);
+        if(!node)break;
+        uint32_t no=(cur&4095u)/4;
+        uint32_t v=node[no];
+        if(v==0x8062fe98u || v==0x80635740u || v==0x80632600u ||
+           v==0x80635788u || v==0x80636718u)
+            node[no+1]=0xffffffffu;
+        cur=node[no+5];
+        unmap(node,0x2000);
+    }
+    __asm__ volatile("dsb sy":::"memory");
+}
 int night_set(unsigned mode){
     static const struct {uint32_t i,stock,night;} diff[]={
 #include "night.inc"
@@ -100,9 +124,8 @@ int night_set(unsigned mode){
     const unsigned n=sizeof diff/sizeof *diff;
     int fd=call(5,(long)"/dev/mem",0x101002,0,0,0,0);
     if(fd<0)return 0;
-    volatile uint32_t *p=resident(fd)?region(fd,0x80630000,0x7000,3):0;
-    call(6,fd,0,0,0,0,0);
-    if(!p)return 0;
+    volatile uint32_t *p=resident(fd)?region(fd,0x8062f000,0x8000,3):0;
+    if(!p){call(6,fd,0,0,0,0,0);return 0;}
     unsigned stock=1,night=1;
     for(unsigned k=0;k<n;k++){
         uint32_t v=p[diff[k].i];
@@ -117,9 +140,13 @@ int night_set(unsigned mode){
         if(!ok){
             for(unsigned k=0;k<n;k++)p[diff[k].i]=night?diff[k].night:diff[k].stock;
             __asm__ volatile("dsb sy":::"memory");
+        } else {
+            night_reload_param(fd,0x817dccbcu);
+            night_reload_param(fd,0x817dccc0u);
         }
     }
-    unmap(p,0x7000);
+    unmap(p,0x8000);
+    call(6,fd,0,0,0,0,0);
     return ok;
 }
 int nx500_pw_backend_set(int enabled)
